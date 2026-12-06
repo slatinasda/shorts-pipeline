@@ -1,0 +1,12 @@
+# t is clip-relative seconds; face_center_x is in source pixels.
+# Replace with your own samples. 0.25–0.5 s spacing is enough.
+t,face_center_x
+0.0,700
+0.5,690
+1.0,675
+1.5,650
+2.0,620
+2.5,600
+3.0,590
+3.5,600
+4.0,620

@@ -1,0 +1,55 @@
+{
+  "source": "source.mp4",
+  "output": "example.master_nosubs.mp4",
+  "format": {
+    "width": 1080,
+    "height": 1920,
+    "fps": 30,
+    "crf": 18,
+    "preset": "medium",
+    "pix_fmt": "yuv420p",
+    "audio_bitrate": "192k",
+    "sample_rate": 48000
+  },
+  "video": {
+    "unsharp": "5:5:0.5:5:5:0",
+    "eq": "contrast=1.04:saturation=1.03"
+  },
+  "video_parts": [
+    {
+      "label": "A1",
+      "in": "00:00:10.000",
+      "out": "00:00:15.000",
+      "crop": {
+        "x": 500
+      }
+    },
+    {
+      "label": "A2",
+      "in": "00:00:15.000",
+      "out": "00:00:23.000",
+      "crop": {
+        "x_expr": "if(lt(t,3.5),400-250*t/3.5,150)"
+      }
+    },
+    {
+      "label": "A3",
+      "in": "00:00:23.000",
+      "out": "00:00:30.000",
+      "crop": {
+        "x": 200
+      }
+    }
+  ],
+  "audio_chunks": [
+    {
+      "label": "A",
+      "in": "00:00:10.000",
+      "out": "00:00:30.000",
+      "gain_db": 4.5,
+      "limiter": 0.95,
+      "fade_in": 0.03,
+      "fade_out": 0.03
+    }
+  ]
+}

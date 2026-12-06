@@ -1,0 +1,1086 @@
+# Shorts Pipeline — Generic Recipe
+
+A repeatable recipe for turning a long video (interview, table talk, sermon,
+podcast, webinar) into a **30–90 second vertical short** with speaker-focused
+crops, styled two-line captions, an active-word highlight, and verified cuts.
+
+This package is intentionally generic. Replace the placeholder names
+(`source.mp4`, `episode.srt`, `my-short`, `renders/my-short/…`) with your own.
+No episode-specific timestamps, names, or paths are baked into the scripts.
+
+---
+
+## 0. Output contract
+
+| Property | Target |
+|---|---|
+| Resolution | 1080×1920 |
+| Frame rate | 30 fps |
+| Video | H.264, `yuv420p`, CRF 18 |
+| Audio | AAC 48 kHz stereo, mean −18…−14 dB, peak below −1 dB |
+| Duration | 30–90 s; sweet spot 45–65 s |
+| Crop | Speaker, listener, or another participant visible at all times; reaction shots are valid |
+| Captions | 2 words per line where possible, max 2 lines |
+| Style | Roboto Bold 133 px, white text, orange active word |
+| Safe area | Bottom 400 px clear of text |
+| Package | final MP4 + master + ASS + SRTs + README + contact sheet |
+
+---
+
+## 1. Folder layout
+
+```text
+shorts-pipeline/
+├── README.md                     # this recipe
+├── MEMORY.md                     # production rules and patterns
+├── CAPTION_STYLE.md              # caption style, grouping, ASS rules
+├── TRANSITIONS.md                # smooth transitions, fades, effects
+├── WORKSPACE.md                  # tracked core vs local workspace
+├── .gitignore                    # media/render/workspace ignore rules
+├── .gitattributes                # line endings + binary fonts
+├── requirements.txt
+├── transcribe.sh                 # portable Whisper wrapper
+├── fonts/
+│   ├── LICENSE
+│   ├── Roboto-Regular.ttf
+│   ├── Roboto-Bold.ttf
+│   └── Roboto-Black.ttf
+├── scripts/
+│   ├── new_short.py
+│   ├── build_vertical_master.py
+│   ├── build_caption_srt.py
+│   ├── make_words_from_srt.py
+│   ├── make_2word_srt.py
+│   ├── group_word_srt.py
+│   ├── make_shorts_ass.py
+│   ├── make_crop_track.py
+│   ├── apply_face_zoom.py
+│   ├── qa_short.py
+│   └── verify_cuts.py
+├── examples/
+│   ├── edl.example.json
+│   ├── edl.assembled.example.json
+│   ├── edl.reaction.example.json
+│   ├── edl.moving-crop.example.json
+│   ├── cue_map.example.json
+│   └── face_track.example.csv
+├── templates/
+│   ├── initial_prompt.md
+│   ├── short_README.md
+│   ├── episode_notes.md
+│   ├── moments.md
+│   └── episode_index.md
+└── workspace/                    # local-only, gitignored (source, renders, tmp)
+```
+
+### 1.1 Tracked core vs local workspace
+
+The repository tracks the **core pipeline only**: docs, scripts, examples,
+templates, fonts, `requirements.txt`, `transcribe.sh`, and the git metadata.
+
+The following are **ignored** and stay local:
+
+- `workspace/` — source media, SRTs, EDLs, renders, QA frames, scratch files;
+- `renders/`, `tmp/`, `dist/`;
+- all media extensions (`.mp4`, `.mkv`, `.wav`, …);
+- generated `.ass`, `.srt`, `.vtt`, `.tsv` files;
+- `venv/`, Python caches, editor/OS files, logs, archives.
+
+Use `workspace/` for exercises so the core repo stays clean. See
+[`WORKSPACE.md`](WORKSPACE.md) for the layout, the first exercise, and the
+recommended **episode-grouped structure when one video produces many shorts**.
+
+A working short project usually looks like this (inside `workspace/` or any
+external project root):
+
+```text
+my-project/
+├── source.mp4
+├── episode.srt
+└── renders/
+    └── my-short/
+        ├── my-short.edl.json
+        ├── my-short.master_nosubs.mp4
+        ├── my-short.words.srt
+        ├── my-short.2line.srt
+        ├── my-short.2line.optimized.srt
+        ├── my-short.highlight.ass
+        ├── my-short_vertical.mp4
+        ├── contact.jpg
+        ├── contact_master.jpg
+        └── README.md
+```
+
+---
+
+## 2. Install
+
+You need `ffmpeg` and `ffprobe` on `PATH`.
+
+### 2.1 Python venv (or a gitignored symlink)
+
+Install into `./venv`:
+
+```bash
+cd /path/to/shorts-pipeline
+python3 -m venv venv
+source venv/bin/activate
+python -m pip install -r requirements.txt
+```
+
+If you already keep a Whisper venv elsewhere, symlink it instead of creating a
+second one. `venv` is gitignored, so the link is never committed:
+
+```bash
+ln -s /path/to/whisper/venv venv
+```
+
+`transcribe.sh` resolves `./venv`, `../venv`, `~/.venvs/whisper`, then
+`whisper` on `PATH`. Set `WHISPER_BIN=/path/to/whisper` to point at a specific
+binary.
+
+### 2.2 New-machine check: CUDA and VRAM
+
+Run this once on every new machine before installing. Do not assume CUDA is
+present just because the pipeline works elsewhere.
+
+```bash
+# 1. Is an NVIDIA GPU visible?
+command -v lspci >/dev/null && lspci | grep -Ei 'nvidia|vga'
+command -v nvidia-smi && nvidia-smi -L
+
+# 2. Driver, total VRAM, and currently free VRAM
+nvidia-smi --query-gpu=name,driver_version,memory.total,memory.free \
+  --format=csv,noheader
+
+# 3. CUDA toolkit (optional for running, required for CUDA builds)
+command -v nvcc && nvcc --version
+
+# 4. After installing requirements.txt: does PyTorch see CUDA?
+python -c "import torch; print('cuda:', torch.cuda.is_available()); print('device:', torch.cuda.get_device_name(0) if torch.cuda.is_available() else 'CPU')"
+```
+
+The default OpenAI Whisper `turbo` (`large-v3-turbo`) model is listed at about
+**6 GB VRAM**. Use **free** VRAM, not the card's total, and close browsers,
+games, or other CUDA jobs before measuring.
+
+Decision:
+
+| New-machine result | Backend |
+|---|---|
+| PyTorch sees CUDA and **≥ 6 GB free VRAM** | OpenAI Whisper (`requirements.txt`), `WHISPER_MODEL=turbo` (default). |
+| PyTorch sees CUDA but **< 6 GB free VRAM** | Build **whisper.cpp** with CUDA and use `ggml-large-v3-turbo`. |
+| Free VRAM is very tight (< 3 GB) | Use the quantized whisper.cpp model `large-v3-turbo-q5_0`. |
+| No NVIDIA GPU/driver | whisper.cpp CPU build, or OpenAI Whisper on CPU (slow). |
+
+If `torch.cuda.is_available()` is `False` even though `nvidia-smi` works,
+install a CUDA build of PyTorch from
+<https://pytorch.org/get-started/locally/> before blaming Whisper.
+
+`transcribe.sh` selects CUDA when `nvidia-smi` is available, otherwise CPU.
+Override with:
+
+```bash
+WHISPER_DEVICE=cpu WHISPER_MODEL=medium ./transcribe.sh clip.mp4 -l en -m 1
+```
+
+#### Fallback: whisper.cpp with the multilingual turbo model
+
+whisper.cpp uses less VRAM and runs the same `large-v3-turbo` weights.
+
+```bash
+git clone https://github.com/ggml-org/whisper.cpp
+cd whisper.cpp
+
+# NVIDIA build; drop -DGGML_CUDA=1 for CPU-only
+cmake -B build -DGGML_CUDA=1
+cmake --build build -j --config Release
+
+# Multilingual turbo model (f16).
+sh ./models/download-ggml-model.sh large-v3-turbo
+
+# For < 3 GB free VRAM, download a quantized model instead:
+# sh ./models/download-ggml-model.sh large-v3-turbo-q5_0
+
+# whisper-cli expects 16 kHz mono PCM WAV
+ffmpeg -i input.mp4 -ar 16000 -ac 1 -c:a pcm_s16le input.wav
+
+# Word-level SRT (the transcribe.sh -m 1 equivalent)
+./build/bin/whisper-cli \
+  -m models/ggml-large-v3-turbo.bin \
+  -f input.wav -l en -ml 1 -osrt -of input
+```
+
+`-ml 1` writes word-level cues and `-osrt` writes `input.srt`. Use `-l auto`
+for language detection and add `-oj` for JSON. If you downloaded a quantized
+model, point `-m` at `models/ggml-large-v3-turbo-q5_0.bin` instead. Translation
+still requires a non-turbo multilingual model (`medium` or `large`), as with
+OpenAI Whisper.
+
+`transcribe.sh` wraps only the OpenAI CLI. With whisper.cpp, run `whisper-cli`
+directly and feed the resulting word-level SRT into the caption scripts.
+
+### 2.3 Git hygiene
+
+- `git status --short` should show only code, docs, examples, templates, and
+  fonts — never media or renders.
+- Check an ignored path:
+  ```bash
+  git check-ignore -v workspace/source/source.mp4
+  ```
+- If a media or generated file appears in `git status`, stop and add an ignore
+  rule instead of committing it.
+- Do exercises under `workspace/`; see [`WORKSPACE.md`](WORKSPACE.md).
+
+---
+
+## 3. The recipe at a glance
+
+```bash
+# 1. Pick and time the moment (templates/initial_prompt.md)
+# 2. Inspect framing and camera cuts
+ffprobe -v error -show_format -show_streams source.mp4 -of json
+
+# 3. Write the EDL
+cp examples/edl.example.json renders/my-short/my-short.edl.json
+
+# 4. Verify the cut boundaries
+python3 scripts/verify_cuts.py \
+  --video source.mp4 --times start,15.8,37.0,end
+
+# 5. Build the vertical master
+python3 scripts/build_vertical_master.py \
+  --edl renders/my-short/my-short.edl.json --dry-run
+python3 scripts/build_vertical_master.py \
+  --edl renders/my-short/my-short.edl.json
+
+# 6. Build captions
+python3 scripts/build_caption_srt.py \
+  --srt episode.srt \
+  --edl renders/my-short/my-short.edl.json \
+  --out-prefix renders/my-short/my-short
+
+python3 scripts/make_2word_srt.py \
+  renders/my-short/my-short.words.srt \
+  renders/my-short/my-short.2line.srt \
+  renders/my-short/my-short.2line.optimized.srt --size 133
+
+python3 scripts/make_shorts_ass.py \
+  renders/my-short/my-short.2line.optimized.srt \
+  renders/my-short/my-short.highlight.ass \
+  --word-srt renders/my-short/my-short.words.srt \
+  --break-marker '|' --size 133
+
+# 7. Burn
+ffmpeg -y -i renders/my-short/my-short.master_nosubs.mp4 \
+  -vf "ass=renders/my-short/my-short.highlight.ass:fontsdir=fonts" \
+  -c:v libx264 -crf 18 -preset medium -pix_fmt yuv420p \
+  -c:a copy -movflags +faststart \
+  renders/my-short/my-short_vertical.mp4
+
+# 8. QA
+python3 scripts/qa_short.py \
+  --video renders/my-short/my-short_vertical.mp4 \
+  --master renders/my-short/my-short.master_nosubs.mp4 \
+  --times 0.5,3,15,30
+python3 scripts/verify_cuts.py \
+  --video renders/my-short/my-short_vertical.mp4 \
+  --times start,15.8,37.0,end
+```
+
+---
+
+## 4. Step 1 — Pick the moment
+
+### 4.1 Start with the initial prompt
+
+For a new MP4, use
+[`templates/initial_prompt.md`](templates/initial_prompt.md) before choosing a
+moment. It tells the agent to:
+
+1. reuse a timestamped `.srt`/`.vtt`/Whisper `.json` for moment selection;
+2. run `./transcribe.sh "<source>" -m 1` if it is missing, incomplete, or only
+   sentence-level;
+3. read the transcript and return ranked candidate moments;
+4. stop for approval instead of rendering blindly.
+
+Replace `{{SOURCE}}` with the MP4 path. You can also tell the agent:
+“Read `templates/initial_prompt.md` and follow it for `<source>`.”
+
+The prompt is deliberately gated: no EDL, master, or caption work starts until
+you approve the moment(s) and finish content refinements. After that approval
+the agent proceeds through the generation pipeline end to end: EDL → verify
+cuts → vertical master → captions → burn → QA → package.
+
+### 4.2 Selection rules
+
+Choose a self-contained 30–90 second passage:
+
+- starts on a sentence or a strong thought;
+- ends on a sentence, punchline, or question;
+- has one clear emotional/intellectual hook;
+- works without the rest of the episode;
+- the first 1–2 seconds make sense without sound.
+
+**One short = one idea.** Do not compress a whole conversation.
+
+You may assemble non-contiguous source parts. Cut on pauses or sentence
+boundaries. The audio must remain continuous across cuts that are supposed to
+feel continuous; use a short audio fade or crossfade when it does not.
+
+---
+
+## 5. Step 2 — Inspect the source
+
+### 5.1 Probe
+
+```bash
+ffprobe -v error -show_format -show_streams source.mp4 -of json
+```
+
+Note width, height, fps, duration, and audio tracks. Pick the correct audio
+track explicitly in the EDL (`audio_track`, default `0`).
+
+### 5.2 Contact sheets
+
+```bash
+mkdir -p /tmp/short-frames
+ffmpeg -y -ss 00:10:00 -t 120 -i source.mp4 \
+  -vf "fps=1,scale=320:-1,tile=5x4" -frames:v 1 /tmp/short-frames/contact.jpg
+```
+
+Look for camera cuts, reverse angles, speaker positions, and shots where the
+speaker is off-screen. Scene detection is a hint, not truth.
+
+### 5.3 Detect cuts
+
+```bash
+ffmpeg -v info -ss 00:10:00 -t 120 -i source.mp4 \
+  -vf "select='gt(scene,0.10)',showinfo" -f null - 2>&1 \
+  | grep -o 'pts_time:[0-9.]*' | cut -d: -f2
+```
+
+Use a threshold around `0.08–0.15`. Cross-check with the contact sheet.
+
+### 5.4 Crop math
+
+For a 16:9 source cropped to 9:16:
+
+```text
+crop_w = round(source_height * 9 / 16)
+crop_h = source_height
+x = clamp(face_center_x - crop_w / 2, 0, source_width - crop_w)
+```
+
+Examples:
+
+| Source | Crop |
+|---|---|
+| 1280×720 | `405×720` |
+| 1920×1080 | `608×1080` |
+| 3840×2160 | `1215×2160` |
+
+Test a crop on representative frames:
+
+```bash
+ffmpeg -y -ss 00:10:29 -i source.mp4 -frames:v 1 \
+  -vf "crop=405:720:700:0,scale=1080:1920:flags=lanczos,unsharp=5:5:0.5:5:5:0" \
+  /tmp/short-frames/test.jpg
+```
+
+### 5.5 Crop decision tree
+
+- **Static crop** when the shot is stable.
+- **Split the visual EDL at a camera cut** when the speaker moves from left to
+  right (or vice versa), or the crop would land on a banner, empty chair, or
+  listener for more than ~1 second.
+- **Moving crop** when the camera pans/zooms or the speaker walks/drifts:
+  ```text
+  crop=405:720:x='if(lt(t,3.5),400-250*t/3.5,150)':y=0
+  ```
+  `t` is clip-relative after `setpts=PTS-STARTPTS`. Test start, middle, end.
+- **Do not** use a moving crop on a static shot; it adds unnecessary motion.
+- If the speaker is off-camera, or a listener’s reaction is stronger than the
+  speaker’s face, show the listener/participant. Reaction shots are valid.
+  Never leave a banner, empty set, or table only.
+
+### 5.6 Moving speaker / tracking crop
+
+If the speaker walks, leans, or the camera pans, a static crop will eventually
+cut the face. Track the face smoothly instead of re-centering on every frame.
+
+**Method:**
+
+1. Sample the face centre every 0.5 s in source pixels. A CSV is enough:
+   ```text
+   t,face_center_x
+   0.0,700
+   0.5,690
+   1.0,655
+   1.5,620
+   ```
+2. Convert to crop keyframes with `make_crop_track.py`:
+   ```bash
+   python3 scripts/make_crop_track.py \
+     --csv face_track.csv \
+     --crop-width 405 \
+     --source-width 1280 \
+     --smoothing 5 \
+     --dead-zone 0.03 \
+     --max-speed 110 \
+     --out crop_track.json
+   ```
+3. Paste the resulting `crop` object into the matching `video_parts[]` entry:
+   ```json
+   {
+     "label": "A2",
+     "in": "00:10:04.500",
+     "out": "00:10:15.000",
+     "crop": {
+       "keyframes": [
+         { "t": 0.0, "x": 700.0 },
+         { "t": 4.0, "x": 500.0 },
+         { "t": 9.0, "x": 480.0 }
+       ],
+       "easing": "smoothstep"
+     }
+   }
+   ```
+4. Render a test and inspect frames at every keyframe and between them.
+
+**Rules for smooth tracking:**
+
+- Use **smoothstep** interpolation (the default). It starts and stops with zero
+  velocity, so the camera does not jerk when the speaker changes direction.
+- Add a **dead zone** of 3–5% of the source width. Small head movements should
+  not move the crop.
+- Limit crop speed to roughly **80–120 source px/s**. Faster pans look like a
+  camera whip and are distracting.
+- Sample at 0.25–0.5 s, not every frame. Per-frame face tracking jitters.
+- Leave **10–15% margin** between the face and the crop edge.
+- If the speaker crosses a **camera cut**, split the visual part at the cut and
+  use a separate crop for each shot. Never animate the crop across a cut.
+- If the speaker leaves the frame, cut to an engaged listener/reaction shot or
+  a wider shot. Do not chase with a violent pan.
+- If the speaker’s size changes a lot (walking toward/away from camera), a
+  moving crop alone cannot keep the head size constant; add a slow scale/push
+  or cut to a different shot.
+- Check the first, middle, and last frame of the move, plus the frames between
+  keyframes. A mathematically smooth path can still look wrong.
+
+For manual control, `crop.x_expr` accepts any ffmpeg expression. Prefer
+keyframes for anything longer than two moves.
+
+### 5.7 Reaction shots and cutaways
+
+You do **not** have to keep the speaker on screen the whole time. A reaction
+shot of another participant can be stronger than a stale talking-head shot.
+
+Use a reaction shot when:
+
+- the speaker is off-camera;
+- a listener’s face carries the emotional beat (surprise, doubt, pain, laughter);
+- the speaker is saying something that lands better on the listener’s reaction;
+- you need to break a long static shot or cover a jump cut;
+- the source cuts away from the speaker and there is no usable speaker angle.
+
+Rules:
+
+- Keep reaction shots roughly **1.5–5 s**. Return to the speaker when they
+  speak again, or when the reaction stops carrying the scene.
+- Cut on a pause, a sentence boundary, or a clear reaction beat. Keep the audio
+  continuous across the visual cut.
+- Choose an **engaged** listener. Avoid someone checking a phone, looking away,
+  or with eyes closed.
+- If the reaction is from a different camera angle, split the visual EDL at the
+  cut and use a separate crop for that shot. Do not animate the crop across a
+  camera cut.
+- Reaction shots can cover an off-camera speaker or a jump cut, but they must
+  not hide a bad audio cut or a missing word. Fix the audio first.
+- Do not overuse them. If every sentence cuts to a reaction, the short becomes
+  a ping-pong edit. Use reactions for emphasis, not as a default.
+- Captions continue over the reaction shot; the viewer must still be able to
+  follow the sentence.
+
+Example EDL: two video parts (speaker → reaction) with one continuous audio
+chunk. See `examples/edl.reaction.example.json`.
+
+### 5.8 Face zoom / close-up punch-ins
+
+A face zoom is a deliberate visual emphasis. It breaks the monotony of a
+talking-head and tells the viewer “this sentence matters”. Use it sparingly.
+
+**Recommendation:** 1–2 zooms per short, roughly **6–10%**, held for
+**1.5–3 s**, on a key phrase — not every sentence.
+
+Three ways to do it:
+
+| Type | Best for | Amount | Duration |
+|---|---|---|---|
+| Slow push-in | Building intensity over a paragraph | 4–6% | 3–6 s |
+| Punch-in | One word or one sentence | 6–10% | 1.5–3 s |
+| Real close-up cut | The source already has a tighter angle | n/a | 1.5–5 s |
+
+Prefer a **real close-up cut** when the source has one. Digital zoom loses
+sharpness; use it when there is no tighter angle.
+
+**Apply it to the no-subs master, before captions:**
+
+```bash
+python3 scripts/apply_face_zoom.py \
+  --input renders/my-short/my-short.master_nosubs.mp4 \
+  --output renders/my-short/my-short.zoom.master_nosubs.mp4 \
+  --start 12.0 --end 15.0 \
+  --zoom 1.08 \
+  --ramp 0.3 \
+  --center-x 0.5 --center-y 0.42
+```
+
+Then burn captions onto the zoomed master. Do **not** zoom a video that
+already has burned captions; the text will scale and may clip.
+
+**Where to use it:**
+
+- the thesis sentence or the turn of the argument;
+- the emotional peak or the punchline;
+- a short quote you want the viewer to remember;
+- a reaction shot where the listener’s face carries the beat (4–6% is enough).
+
+**Where not to use it:**
+
+- on a shot that is already a close-up;
+- while the speaker is moving fast or the camera is panning;
+- across a camera cut — split the clip first;
+- on a low-resolution source where 8% already looks soft;
+- on every sentence, or as a substitute for a better cut.
+
+**Quality rules:**
+
+- Keep the eyes in the upper third; do not crop the forehead or chin.
+- Leave 10–15% margin around the face.
+- Ramp in/out over 0.25–0.4 s with smoothstep; no snap zoom.
+- Keep audio continuous; do not cut the audio at the zoom boundary.
+- Check frames at the start, peak, and end of the zoom.
+- Check that captions still sit below the face and inside the safe area.
+- 1080p source: 6–10% digital zoom is usually safe; 4K: 15–20%.
+- If the face is already large in frame, use a reaction shot or a cut instead
+  of more zoom.
+
+Full recipes: [`TRANSITIONS.md`](TRANSITIONS.md) §7.
+
+---
+
+## 6. Step 3 — Write the EDL
+
+The EDL is a JSON file with two independent lists:
+
+- `video_parts` — visual source intervals and their crops; these are joined in
+  order. Use one part per camera shot.
+- `audio_chunks` — audio source intervals; these are joined in order. Use one
+  chunk per continuous audio piece. A chunk can span several video parts.
+
+The total video duration and total audio duration must match (within a few
+frames). The assembler prints a warning if they differ.
+
+### 6.1 Minimal EDL
+
+```json
+{
+  "source": "../../source.mp4",
+  "output": "my-short.master_nosubs.mp4",
+  "format": {
+    "width": 1080,
+    "height": 1920,
+    "fps": 30,
+    "crf": 18,
+    "preset": "medium",
+    "pix_fmt": "yuv420p",
+    "audio_bitrate": "192k",
+    "sample_rate": 48000
+  },
+  "video": {
+    "unsharp": "5:5:0.5:5:5:0",
+    "eq": "contrast=1.04:saturation=1.03"
+  },
+  "video_parts": [
+    {
+      "label": "A1",
+      "in": "00:10:00.000",
+      "out": "00:10:04.500",
+      "crop": { "x": 700 }
+    },
+    {
+      "label": "A2",
+      "in": "00:10:04.500",
+      "out": "00:10:15.000",
+      "crop": { "x_expr": "if(lt(t,4),650-150*t/4,500)" }
+    }
+  ],
+  "audio_chunks": [
+    {
+      "label": "A",
+      "in": "00:10:00.000",
+      "out": "00:10:15.000",
+      "gain_db": 4.5,
+      "limiter": 0.95,
+      "fade_in": 0.03,
+      "fade_out": 0.03
+    }
+  ]
+}
+```
+
+### 6.2 Fields
+
+| Field | Meaning |
+|---|---|
+| `source` | Source video path, relative to the EDL file or absolute. |
+| `output` | Master output path, relative to the EDL file or absolute. |
+| `format.width/height` | Output canvas (default 1080×1920). |
+| `format.fps` | Output frame rate (default 30). |
+| `format.crf/preset` | x264 quality/speed. |
+| `format.sample_rate` | Audio sample rate (default 48000). |
+| `video.unsharp` | Sharpening after upscale. Set `""` to disable. |
+| `video.eq` | Global colour lift after concat. Set `""` to disable. |
+| `video_parts[].in/out` | Source interval for this camera shot. |
+| `video_parts[].crop.x` | Static crop X (pixels). Clamped automatically. |
+| `video_parts[].crop.x_expr` | Moving crop expression; use `t` in seconds. |
+| `video_parts[].crop.keyframes` | List of `{t, x}` points; `t` is clip-relative. The assembler builds a smooth expression. |
+| `video_parts[].crop.easing` | `smoothstep` (default) or `linear`; use smoothstep for moving speakers. |
+| `video_parts[].crop.width/height/y` | Optional overrides; default 9:16 full height. |
+| `video_parts[].join` | How this part joins the previous video part: `{"type":"cut"}` (default) or `{"type":"xfade","transition":"fade","duration":0.25}`. |
+| `audio_chunks[].in/out` | Source interval for this audio piece. |
+| `audio_chunks[].gain_db` | Gain before the limiter. |
+| `audio_chunks[].limiter` | Limiter ceiling (default 0.95). |
+| `audio_chunks[].fade_in/fade_out` | Per-chunk fades in seconds. |
+| `audio_chunks[].audio_track` | Audio stream index (default 0). |
+| `audio_chunks[].join` | How this chunk joins the previous chunk: `cut` or `acrossfade` with `duration`. At an `acrossfade`, the adjacent per-chunk fades are skipped automatically so the crossfade is not doubled. |
+
+### 6.3 The duration rule
+
+- If all joins are `cut`, total duration is the sum of the parts.
+- Each `xfade` / `acrossfade` shortens the total by its duration.
+- Keep the video and audio totals within ~0.15 s. The assembler warns if they
+  differ; use `--duration-source shortest|video|audio` only when intentional.
+
+### 6.4 Examples
+
+- Continuous source, several camera cuts:
+  `examples/edl.example.json`
+- Assembled chunks with a video dissolve and audio crossfade:
+  `examples/edl.assembled.example.json`
+- Speaker → reaction shot with continuous audio:
+  `examples/edl.reaction.example.json`
+- Moving speaker with smooth crop keyframes:
+  `examples/edl.moving-crop.example.json`
+- Face-position samples for a moving crop:
+  `examples/face_track.example.csv`
+
+Use `new_short.py` to scaffold:
+
+```bash
+python3 scripts/new_short.py \
+  --slug my-short \
+  --title "My short title" \
+  --source source.mp4 \
+  --srt episode.srt
+```
+
+---
+
+## 7. Step 4 — Verify cut boundaries
+
+**The SRT is not proof that a cut is clean.** A translated SRT can start or end
+on a different word than the speaker. Verify with Whisper before rendering.
+
+### 7.1 Automatic verification
+
+```bash
+python3 scripts/verify_cuts.py \
+  --video source.mp4 \
+  --times start,00:10:04.500,00:10:15.000,end \
+  --window 2.5 \
+  --language en
+```
+
+For a final rendered file, use the final MP4 and clip-relative times:
+
+```bash
+python3 scripts/verify_cuts.py \
+  --video renders/my-short/my-short_vertical.mp4 \
+  --times start,15.8,37.0,end
+```
+
+The script prints a transcript for each window and saves
+`cut_<label>.txt` next to the video.
+
+### 7.2 Manual verification
+
+```bash
+ffmpeg -y -ss 00:09:58 -t 14 -i source.mp4 \
+  -vn -ac 1 -ar 16000 -c:a pcm_s16le /tmp/cut_check.wav
+./transcribe.sh /tmp/cut_check.wav -l en -m 1
+```
+
+Read the word-level SRT around the planned in/out.
+
+### 7.3 Rules
+
+- First word of the clip: first word of a sentence, or a deliberate
+  mid-sentence hook.
+- Last word: last word of a sentence, followed by punctuation or a clear pause.
+- No word is clipped at the start or end.
+- For assembled parts, check both sides of every join.
+- If a cut is mid-sentence or mid-word, extend/move it to the nearest word
+  boundary and update the EDL, caption offsets, and any card timing.
+- If a translated SRT says “about that…” but the English starts earlier on
+  “we were talking…”, trust the audio.
+
+Common traps:
+
+- SRT cue starts inside the first word.
+- SRT cue ends before the final consonant.
+- A comma in the translation where the spoken sentence continues.
+- A translated cue omits a short interjection (`Yeah`, `Right`) and starts late.
+
+---
+
+## 8. Step 5 — Build the vertical master
+
+Dry run first:
+
+```bash
+python3 scripts/build_vertical_master.py \
+  --edl renders/my-short/my-short.edl.json --dry-run
+```
+
+Render:
+
+```bash
+python3 scripts/build_vertical_master.py \
+  --edl renders/my-short/my-short.edl.json
+```
+
+Outputs:
+
+- `<output>` — clean vertical master, no captions.
+- `<output>.cmd.txt` — the exact ffmpeg command used.
+
+### 8.1 Video chain
+
+Each part:
+
+```text
+fps=30
+setpts=PTS-STARTPTS
+crop=405:720:X:0
+scale=1080:1920:flags=lanczos
+unsharp=5:5:0.5:5:5:0
+setsar=1
+```
+
+Then:
+
+```text
+concat (hard cuts) or xfade (dissolves)
+eq=contrast=1.04:saturation=1.03
+```
+
+### 8.2 Audio chain
+
+Each chunk:
+
+```text
+asetpts=PTS-STARTPTS
+volume=XdB
+alimiter=limit=0.95
+aresample=48000
+afade in/out 20–30 ms
+```
+
+Then:
+
+```text
+concat (hard joins) or acrossfade (smooth joins)
+```
+
+### 8.3 Why keep a no-subs master?
+
+Re-crops, re-subs, translation changes, and platform variants are cheap from
+the master. Never throw it away.
+
+---
+
+## 9. Step 6 — Build captions
+
+### 9.1 Option A — word-level ASR (best)
+
+Use when the spoken language is the caption language:
+
+```bash
+./transcribe.sh clip.mp4 -l en -m 1
+python3 scripts/group_word_srt.py clip.srt clip.2line.srt
+python3 scripts/make_shorts_ass.py clip.2line.srt clip.highlight.ass \
+  --word-srt clip.srt
+```
+
+`group_word_srt.py` respects pauses, punctuation, max 6 words, max 2 lines,
+and a minimum font size. Edit its language-specific function-word lists for
+non-Bulgarian content.
+
+### 9.2 Option B — existing/translated SRT (practical)
+
+Use when you have a translated SRT whose timings are approximate.
+
+For one continuous interval:
+
+```bash
+python3 scripts/make_words_from_srt.py \
+  episode.srt \
+  --start 00:10:00.000 --end 00:10:15.000 \
+  --out-prefix renders/my-short/my-short
+```
+
+For a multi-segment EDL:
+
+```bash
+python3 scripts/build_caption_srt.py \
+  --srt episode.srt \
+  --edl renders/my-short/my-short.edl.json \
+  --out-prefix renders/my-short/my-short
+```
+
+If specific cues are late/early, add a cue map:
+
+```bash
+python3 scripts/build_caption_srt.py \
+  --srt episode.srt \
+  --edl renders/my-short/my-short.edl.json \
+  --out-prefix renders/my-short/my-short \
+  --cue-map renders/my-short/cue_map.json
+```
+
+Cue map format:
+
+```json
+{
+  "12": { "start_source": "00:01:02.500", "end_source": "00:01:05.000" },
+  "13": { "start_source": "00:01:05.000", "end_source": "00:01:07.200" }
+}
+```
+
+Keys are SRT cue numbers (1-based). Values are source-relative times. The
+builder maps them into the final clip using the EDL’s audio-chunk offsets.
+
+### 9.3 Force two words per line
+
+```bash
+python3 scripts/make_2word_srt.py \
+  renders/my-short/my-short.words.srt \
+  renders/my-short/my-short.2line.srt \
+  renders/my-short/my-short.2line.optimized.srt \
+  --size 133
+```
+
+This writes `|` between rendered lines. Long pairs that do not fit at 133 px
+become one-word lines; do not shrink the font just to fit a pair.
+
+### 9.4 Render the ASS
+
+```bash
+python3 scripts/make_shorts_ass.py \
+  renders/my-short/my-short.2line.optimized.srt \
+  renders/my-short/my-short.highlight.ass \
+  --word-srt renders/my-short/my-short.words.srt \
+  --break-marker '|' \
+  --size 133
+```
+
+Defaults:
+
+| Parameter | Value |
+|---|---|
+| Canvas | 1080×1920 |
+| Font | Roboto Bold |
+| Size | 133 px |
+| Horizontal scale | 78% |
+| Text | white |
+| Active word | orange `&H0000A5FF&` |
+| Outline | 6 px black |
+| Shadow | 3 px black |
+| Position | `(540, 1520)` |
+| Max lines | 2 |
+| Words per line | 2 where possible |
+
+Full caption rules: [`CAPTION_STYLE.md`](CAPTION_STYLE.md).
+
+---
+
+## 10. Step 7 — Burn captions
+
+```bash
+ffmpeg -y -i renders/my-short/my-short.master_nosubs.mp4 \
+  -vf "ass=renders/my-short/my-short.highlight.ass:fontsdir=fonts" \
+  -c:v libx264 -crf 18 -preset medium -pix_fmt yuv420p \
+  -c:a copy -movflags +faststart \
+  renders/my-short/my-short_vertical.mp4
+```
+
+Notes:
+
+- `fontsdir` must point to the folder containing the `.ttf` files.
+- `Error opening memory font 'LICENSE'` is harmless.
+- When extracting QA frames from a video with burned ASS, put `-ss` **after**
+  `-i`; otherwise libass may evaluate against the wrong PTS and captions can
+  appear missing.
+
+---
+
+## 11. Step 8 — QA
+
+### 11.1 Automatic QA
+
+```bash
+python3 scripts/qa_short.py \
+  --video renders/my-short/my-short_vertical.mp4 \
+  --master renders/my-short/my-short.master_nosubs.mp4 \
+  --times 0.5,3,15,30
+```
+
+It writes `contact.jpg`, `contact_master.jpg`, QA frames, prints stream info,
+and checks audio mean/peak.
+
+### 11.2 Cut-boundary QA
+
+```bash
+python3 scripts/verify_cuts.py \
+  --video renders/my-short/my-short_vertical.mp4 \
+  --times start,15.8,37.0,end
+```
+
+### 11.3 Visual checklist
+
+- [ ] Speaker or engaged participant visible in every shot; reaction shots are allowed.
+- [ ] No banner-only, empty-chair, or table-only frames.
+- [ ] Face not cut by the crop.
+- [ ] No more than 2 caption lines.
+- [ ] 2 words per line where possible; long-word exceptions readable.
+- [ ] Active word highlight works; no layout shift.
+- [ ] Text does not cover eyes/face.
+- [ ] Bottom 400 px clear of text.
+- [ ] Text does not overflow 1080 px during the 101% pop.
+- [ ] Logo/branding not awkwardly cut (optional).
+- [ ] No freeze or silent tail.
+- [ ] Face zooms are 6–10%, 1.5–3 s, on a key phrase; no zoom on an
+      already-close shot; captions stay stable.
+- [ ] Video and audio both run to the end.
+
+### 11.4 Audio checklist
+
+- [ ] Mean −18…−14 dB.
+- [ ] Peak below −1 dB.
+- [ ] No clicks at cuts.
+- [ ] No sudden level jump between chunks.
+- [ ] No music over the voice unless intentional and ducked.
+
+---
+
+## 12. Step 9 — Package
+
+Write a `README.md` for every short using
+[`templates/short_README.md`](templates/short_README.md):
+
+- EDL table: source in/out, duration, crop X, why;
+- camera cuts and crop changes;
+- audio joins and omitted material;
+- caption pipeline commands;
+- QA frames checked;
+- known issues/exceptions;
+- final output path.
+
+Keep:
+
+- final MP4;
+- no-subs master;
+- ASS;
+- word SRT;
+- optimized 2-line SRT;
+- contact sheet;
+- README.
+
+---
+
+## 13. Transitions and effects
+
+**Default: hard cuts at camera cuts.** A transition should not hide a bad cut;
+fix the cut instead. Use effects at assembly joins, time jumps, or deliberate
+chapter breaks.
+
+Quick rules:
+
+- Camera cut inside a continuous shot → hard cut, no effect.
+- Speaker off-camera or a listener’s reaction is stronger → hard cut to the
+  reaction shot; keep the audio continuous.
+- Speaker walks/drifts within a shot → smooth keyframed crop (smoothstep,
+  dead zone, speed limit); don’t chase with a fast pan.
+- Assembled source chunks → 20–30 ms audio fades or 80–200 ms audio crossfade.
+- Visual dissolve → matching video `xfade` + audio `acrossfade`; keep the
+  durations equal.
+- Dip to black → fade out the outgoing part and fade in the incoming part;
+  keep it 0.12–0.3 s.
+- J-cut / L-cut → start the next audio before the video cut (J) or let the
+  previous audio run over the next video (L).
+- Face zoom / punch-in → 6–10%, 1.5–3 s, 1–2 per short, on a key phrase; use
+  `apply_face_zoom.py` on the no-subs master before captions.
+
+Full recipes and exact ffmpeg filter graphs:
+[`TRANSITIONS.md`](TRANSITIONS.md).
+
+---
+
+## 14. Troubleshooting
+
+| Problem | Likely cause | Fix |
+|---|---|---|
+| Captions missing in QA frame | `-ss` before `-i` with burned ASS | Put `-ss` after `-i` |
+| Captions too wide / shrunk | 2 words do not fit at 133 px | Split into one-word lines; do not shrink below 133 |
+| Line breaks not preserved | ASS generator auto-wrapped | Use `--break-marker '|'` and an optimized SRT |
+| Speaker drifts out of crop | Camera pan or cut | Split at the cut, or use a moving crop |
+| Banner-only shot | Static crop on a reverse angle | Re-crop the other side for that shot |
+| Audio/video drift after concat | Missing `asetpts` / VFR | `setpts`/`asetpts` per part; `fps=30`; `aresample=48000` |
+| Clicks at cuts | Audio cut mid-waveform | 10–30 ms fades or crossfades |
+| Font fallback | `fontsdir` wrong | Point to `fonts/`; check `fontselect` |
+| `Error opening memory font 'LICENSE'` | libass loads every file in fontsdir | Harmless; ignore |
+| Captions out of sync | SRT cue drift or segment offset | Fix the cue map or the word SRT offset globally |
+| Video/audio duration mismatch | `xfade`/`acrossfade` shortened one side | Match joins on both sides, or trim with `--duration-source` |
+| First word clipped | SRT in-point starts inside the word | Move the in-point earlier; verify with Whisper |
+| Last word clipped | SRT out-point ends inside the word | Move the out-point later; verify with Whisper |
+
+---
+
+## 15. Definition of done
+
+- [ ] 1080×1920, 30 fps, H.264/AAC.
+- [ ] 30–90 s; hook in the first 2 s.
+- [ ] Speaker or engaged participant visible in every shot; reaction shots are
+      allowed; no banner-only frames.
+- [ ] Captions 2 words per line where possible, max 2 lines.
+- [ ] Active word highlight works; no layout shift.
+- [ ] Text clear of face and bottom 400 px.
+- [ ] Audio mean −18…−14 dB; peak below −1 dB; no clicks.
+- [ ] Every cut verified with Whisper; first/last words complete.
+- [ ] Video and audio both run to the end; no freeze or silent tail.
+- [ ] Final MP4 + master + ASS + SRTs + README + contact sheet saved.
+
+---
+
+## 16. Reference docs
+
+- [`MEMORY.md`](MEMORY.md) — production rules, crop patterns, caption timing,
+  QA philosophy.
+- [`CAPTION_STYLE.md`](CAPTION_STYLE.md) — exact ASS style, grouping algorithm,
+  animation, fitting rules.
+- [`TRANSITIONS.md`](TRANSITIONS.md) — hard cuts, audio fades/crossfades,
+  video dissolves, dip to black, J/L cuts, push-ins, text cards.
+- [`templates/initial_prompt.md`](templates/initial_prompt.md) — first prompt
+  for a new MP4: timestamped-transcript check, ASR fallback, ranked moments.

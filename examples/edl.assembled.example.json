@@ -1,0 +1,76 @@
+{
+  "source": "source.mp4",
+  "output": "example-assembled.master_nosubs.mp4",
+  "format": {
+    "width": 1080,
+    "height": 1920,
+    "fps": 30,
+    "crf": 18,
+    "preset": "medium",
+    "pix_fmt": "yuv420p",
+    "audio_bitrate": "192k",
+    "sample_rate": 48000
+  },
+  "video": {
+    "unsharp": "5:5:0.5:5:5:0",
+    "eq": "contrast=1.04:saturation=1.03"
+  },
+  "video_parts": [
+    {
+      "label": "A1",
+      "in": "00:00:10.000",
+      "out": "00:00:15.000",
+      "crop": {
+        "x": 500
+      }
+    },
+    {
+      "label": "A2",
+      "in": "00:00:15.000",
+      "out": "00:00:25.000",
+      "crop": {
+        "x": 150
+      },
+      "join": {
+        "type": "cut"
+      }
+    },
+    {
+      "label": "B1",
+      "in": "00:00:40.000",
+      "out": "00:00:50.000",
+      "crop": {
+        "x": 700
+      },
+      "join": {
+        "type": "xfade",
+        "transition": "fade",
+        "duration": 0.25
+      }
+    }
+  ],
+  "audio_chunks": [
+    {
+      "label": "A",
+      "in": "00:00:10.000",
+      "out": "00:00:25.000",
+      "gain_db": 4.5,
+      "limiter": 0.95,
+      "fade_in": 0.03,
+      "fade_out": 0.03
+    },
+    {
+      "label": "B",
+      "in": "00:00:40.000",
+      "out": "00:00:50.000",
+      "gain_db": 3.0,
+      "limiter": 0.95,
+      "fade_in": 0.03,
+      "fade_out": 0.03,
+      "join": {
+        "type": "acrossfade",
+        "duration": 0.25
+      }
+    }
+  ]
+}

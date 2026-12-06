@@ -1,0 +1,130 @@
+# {{TITLE}}
+
+**Output:** `{{SLUG}}_vertical.mp4`
+**Format:** 1080×1920, 30 fps, H.264 + AAC stereo
+**Source:** `{{SOURCE}}`
+**SRT:** `{{SRT}}`
+
+> Commands below assume the pipeline scripts are at `scripts/` relative to this
+> project. Adjust the paths if the pipeline lives elsewhere.
+
+---
+
+## 1. Edit decision list (EDL)
+
+| Part | Source in | Source out | Duration | Crop X | What happens |
+|------|-----------|------------|----------|--------|--------------|
+| 1 | | | | | |
+| 2 | | | | | |
+
+**Total:** ___ s.
+
+### Crop notes
+
+- Part 1:
+- Part 2:
+- Reaction shots are allowed; keep them roughly 1.5–5 s and keep the audio and
+  captions continuous across the visual cut.
+
+### Audio joins
+
+- Join 1:
+- Join 2:
+
+---
+
+## 2. Subtitle pipeline
+
+| File | Purpose |
+|------|---------|
+| `{{SLUG}}.words.srt` | One word per cue, clip-relative |
+| `{{SLUG}}.2line.srt` | Grouped cues |
+| `{{SLUG}}.2line.optimized.srt` | 2-word lines with `|` breaks |
+| `{{SLUG}}.highlight.ass` | Final styled captions |
+
+### Commands
+
+```bash
+python3 scripts/build_caption_srt.py \
+  --srt "{{SRT}}" \
+  --edl "{{SLUG}}.edl.json" \
+  --out-prefix "{{SLUG}}"
+
+python3 scripts/make_2word_srt.py \
+  "{{SLUG}}.words.srt" "{{SLUG}}.2line.srt" \
+  "{{SLUG}}.2line.optimized.srt" --size 133
+
+python3 scripts/make_shorts_ass.py \
+  "{{SLUG}}.2line.optimized.srt" "{{SLUG}}.highlight.ass" \
+  --word-srt "{{SLUG}}.words.srt" \
+  --break-marker '|' --size 133
+```
+
+---
+
+## 3. Video filter chain
+
+```text
+fps=30
+crop=405:720:X:0
+scale=1080:1920:flags=lanczos
+unsharp=5:5:0.5:5:5:0
+setsar=1
+concat
+eq=contrast=1.04:saturation=1.03
+```
+
+Audio:
+
+```text
+asetpts=PTS-STARTPTS
+volume=XdB
+alimiter=limit=0.95
+aresample=48000
+fade in/out 20–30 ms
+```
+
+---
+
+## 4. QA
+
+Checked frames at:
+
+- [ ] Opening includes a complete first word/sentence.
+- [ ] Ending includes a complete last word/sentence.
+- [ ] Speaker or engaged participant visible in every shot; reaction shots are allowed.
+- [ ] No banner-only, empty-chair, or table-only frames.
+- [ ] 2 words per line where possible; max 2 lines.
+- [ ] Active word highlight works; no layout shift.
+- [ ] Face zooms are 6–10%, 1.5–3 s, on a key phrase; no zoom on an
+      already-close shot; captions stay stable.
+- [ ] Text clear of face and bottom 400 px.
+- [ ] 1080×1920, 30 fps.
+- [ ] Audio mean −18…−14 dB, peak below −1 dB.
+- [ ] Joins verified with Whisper.
+
+### Cut-boundary transcripts
+
+```text
+start:
+join 1:
+join 2:
+end:
+```
+
+---
+
+## 5. Files
+
+- `{{SLUG}}_vertical.mp4` — final deliverable.
+- `{{SLUG}}.master_nosubs.mp4` — clean vertical master.
+- `{{SLUG}}.highlight.ass` — styled captions.
+- `{{SLUG}}.words.srt` — word timing.
+- `{{SLUG}}.2line.optimized.srt` — 2-word caption text.
+- `{{SLUG}}.2line.srt` — intermediate grouped SRT.
+- `contact.jpg` — QA contact sheet.
+- `contact_master.jpg` — master contact sheet.
+
+### Known exceptions
+
+-

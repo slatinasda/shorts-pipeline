@@ -1,0 +1,78 @@
+# ---------------------------------------------------------------------------
+# Local exercise workspace and generated output
+# ---------------------------------------------------------------------------
+# Everything under workspace/ is local: source media, SRTs, EDLs, renders,
+# QA frames and scratch files. It is never committed.
+workspace/
+sandbox/
+renders/
+runs/
+tmp/
+dist/
+
+# ---------------------------------------------------------------------------
+# Media files (never commit large binaries)
+# ---------------------------------------------------------------------------
+*.mp4
+*.mov
+*.mkv
+*.webm
+*.avi
+*.m4v
+*.wav
+*.mp3
+*.m4a
+*.flac
+*.aac
+*.ogg
+*.opus
+
+# ---------------------------------------------------------------------------
+# Generated captions, transcripts and ffmpeg command files
+# ---------------------------------------------------------------------------
+*.ass
+*.srt
+*.vtt
+*.tsv
+*.words.srt
+*.2line*.srt
+*.highlight.ass
+*.cmd.txt
+cut_*.txt
+
+# ---------------------------------------------------------------------------
+# Python
+# ---------------------------------------------------------------------------
+__pycache__/
+*.py[cod]
+*.pyo
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+venv
+.venv
+env/
+ENV/
+*.egg-info/
+
+# ---------------------------------------------------------------------------
+# Editors / OS / logs / archives
+# ---------------------------------------------------------------------------
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+*.swp
+*.swo
+*~
+*.log
+*.bak
+*.zip
+*.tar.gz
+
+# ---------------------------------------------------------------------------
+# Secrets and local config
+# ---------------------------------------------------------------------------
+.env
+.env.*
+!.env.example

@@ -1,0 +1,10 @@
+# Python dependencies for the Shorts pipeline.
+#
+# Caption tools:
+Pillow>=9.2
+
+# Local Whisper helper (transcribe.sh).
+# This pulls in torch and the rest of the runtime. For GPU, install a
+# CUDA-enabled torch build; check VRAM before using the turbo model.
+# See README §2.2. If turbo does not fit, use whisper.cpp instead.
+openai-whisper @ git+https://github.com/openai/whisper.git

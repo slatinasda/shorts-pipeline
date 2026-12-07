@@ -380,6 +380,12 @@ python3 scripts/make_shorts_ass.py \
 - Keep the active word orange; the rest white.
 - Text block centered at `x=540`, bottom anchored at `y=1520`.
 - Bottom 400 px clear for platform UI.
+- **No terminal punctuation** at the end of a cue (`. , ! ? … ; :`).
+- **No long dashes** (`—`, `–`); replace a dash between words with a comma.
+- Mid-sentence commas are allowed and should be kept.
+- Drop quotation marks that would be left unmatched.
+- Run `scripts/clean_caption_srt.py` on the optimized SRT before generating the
+  ASS.
 
 ### 8.3 Timing fixes
 
@@ -552,6 +558,7 @@ structure in [`WORKSPACE.md`](WORKSPACE.md) (“Many shorts from one video”):
 | `scripts/make_words_from_srt.py` | One continuous interval + source SRT → word/grouped SRTs. |
 | `scripts/group_word_srt.py` | Word-level SRT → 2-line grouped SRT. |
 | `scripts/make_2word_srt.py` | Grouped SRT → 2-words-per-line SRT with `|` breaks. |
+| `scripts/clean_caption_srt.py` | Strip terminal punctuation and long dashes from caption SRTs; keep mid-sentence commas. |
 | `scripts/make_shorts_ass.py` | SRT → styled ASS with active-word highlight. |
 | `scripts/qa_short.py` | Contact sheets, QA frames, stream/audio checks. |
 | `scripts/verify_cuts.py` | Whisper verification around cuts/joins. |

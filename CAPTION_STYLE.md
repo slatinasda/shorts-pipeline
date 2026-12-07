@@ -182,6 +182,31 @@ python3 scripts/make_shorts_ass.py video.classic.srt video.2line.shorts.ass \
   --outline 8 --shadow 4 --no-highlight
 ```
 
+### Text cleanup (required)
+
+- **No terminal punctuation at the end of a cue**: drop `. , ! ? … ; :` at the
+  end of the rendered cue.
+- **No long dashes**: drop em/en dashes (`—`, `–`). Between words, replace the
+  dash with a comma; at the start of a line, just remove it.
+- **Mid-sentence commas are allowed** and should be kept.
+- Drop quotation marks that would be left unmatched after terminal punctuation
+  is removed.
+- Preserve `|` line breaks for the two-word layout.
+
+Run the cleaner after the 2-word optimizer and before the ASS generator:
+
+```bash
+python3 scripts/clean_caption_srt.py \
+  video.2line.optimized.srt video.2line.optimized.srt
+
+python3 scripts/make_shorts_ass.py \
+  video.2line.optimized.srt video.highlight.ass \
+  --word-srt video.srt --break-marker '|'
+```
+
+The word SRT can keep its punctuation; the ASS generator matches words by
+normalized text, and the displayed text comes from the optimized SRT.
+
 ---
 
 ## 5. Caption rhythm
@@ -391,6 +416,9 @@ without re-timing the cues.
 python3 scripts/make_2word_srt.py \
   video.srt video.2line.srt video.2line.optimized.srt --size 133
 
+python3 scripts/clean_caption_srt.py \
+  video.2line.optimized.srt video.2line.optimized.srt
+
 python3 scripts/make_shorts_ass.py \
   video.2line.optimized.srt video.highlight.ass \
   --word-srt video.srt --break-marker '|'
@@ -441,6 +469,8 @@ Check:
       more than 6 words (two-line fill style).
 - [ ] Bottom 400 px is clear.
 - [ ] Text does not cover the face.
+- [ ] No terminal punctuation at the end of a cue.
+- [ ] No em/en dashes; mid-sentence commas are preserved.
 - [ ] Cue count matches the SRT.
 - [ ] First and last cue timings are correct.
 - [ ] No overlapping events.

@@ -52,6 +52,7 @@ shorts-pipeline/
 │   ├── make_words_from_srt.py
 │   ├── make_2word_srt.py
 │   ├── group_word_srt.py
+│   ├── clean_caption_srt.py
 │   ├── make_shorts_ass.py
 │   ├── make_crop_track.py
 │   ├── apply_face_zoom.py
@@ -885,7 +886,19 @@ python3 scripts/make_2word_srt.py \
 This writes `|` between rendered lines. Long pairs that do not fit at 133 px
 become one-word lines; do not shrink the font just to fit a pair.
 
-### 9.4 Render the ASS
+### 9.4 Clean caption text
+
+```bash
+python3 scripts/clean_caption_srt.py \
+  renders/my-short/my-short.2line.optimized.srt \
+  renders/my-short/my-short.2line.optimized.srt
+```
+
+This removes terminal punctuation at the end of each cue and long dashes
+(`—`, `–`). Mid-sentence commas are kept. Quotation marks that would be left
+unmatched are dropped. Run this before generating the ASS.
+
+### 9.5 Render the ASS
 
 ```bash
 python3 scripts/make_shorts_ass.py \

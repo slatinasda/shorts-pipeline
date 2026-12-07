@@ -96,6 +96,7 @@ Checked frames at:
 - [ ] No banner-only, empty-chair, or table-only frames.
 - [ ] 2 words per line where possible; max 2 lines.
 - [ ] Active word highlight works; no layout shift.
+- [ ] No terminal punctuation or long dashes; mid-sentence commas are kept.
 - [ ] Face zooms are 6–10%, 1.5–3 s, on a key phrase; no zoom on an
       already-close shot; captions stay stable.
 - [ ] Text clear of face and bottom 400 px.

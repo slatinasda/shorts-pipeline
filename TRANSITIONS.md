@@ -498,29 +498,89 @@ See `examples/edl.reaction.example.json`.
 ## 12. Smooth crop moves when the speaker walks/moves
 
 A static crop will eventually cut a moving speaker. A per-frame face tracker
-will jitter. The right approach is a **smoothed keyframed crop**.
+will jitter. The right approach is a **smoothed, constrained camera path**.
 
-### 12.1 Method
+### 12.1 Automatic (default)
 
-1. Sample the face centre every 0.25–0.5 s in source pixels:
+Track the speaker and rewrite the EDL crops in one step:
+
+```bash
+python3 scripts/track_faces.py \
+  --edl workspace/projects/<episode>/shorts/<slug>/<slug>.edl.json \
+  --out-edl workspace/projects/<episode>/shorts/<slug>/<slug>.tracked.edl.json \
+  --csv-dir workspace/projects/<episode>/shorts/<slug>/tracks \
+  --debug-dir workspace/tmp/<episode>/tracks
+```
+
+This detects faces with OpenCV **YuNet** (~230 KB ONNX, CPU, ~5–12 ms/frame),
+associates them across frames into track IDs, picks the subject, flags hard
+camera cuts, and writes dense velocity-limited keyframes. `--debug-dir` writes
+annotated contact sheets (face boxes + the crop window) so the result can be
+eyeballed before rendering.
+
+**Parameters are measured from the footage** (`--preset auto`, default). Per
+part the tracker reports and uses:
+
+| Measurement | Chooses |
+|---|---|
+| median face width | margin = `0.5 × face + 10 % of crop`, clamped 10–40 % |
+| p95 face speed (crop widths/s) | smoothing time constant τ and speed limit |
+| travel + speed | shot class: `static` / `drift` / `moving` / `dynamic` |
+| `static` shot | locked crop, two keyframes, zero camera motion |
+
+Force a class with `--preset talking-head | lecture | dynamic | static`, or
+override `--margin`, `--smoothness` (seconds) and `--max-speed` (px/s).
+
+With more than one person in frame, the default `--anchor existing` reads the
+part's existing `crop.x` from the EDL and follows the face nearest that point,
+so a re-render keeps the editor's subject choice. `--anchor dominant` ignores
+the existing crop and follows the most-detected face (use it for fresh EDLs).
+Parts with only an `x_expr` pan have no single anchor and use `dominant`.
+Example on one short: a gesture-heavy part got τ = 0.14 s / 0.44 crop/s, a slow
+part was locked static, a walking part got τ = 0.17 s / 0.36 crop/s.
+
+Then render the tracked EDL as usual:
+
+```bash
+python3 scripts/build_vertical_master.py --edl .../<slug>.tracked.edl.json
+```
+
+`build_vertical_master.py` splits any track longer than ~90 keyframes into
+contiguous chunks automatically (FFmpeg's expression parser fails at 99 nested
+`if()`s) and snaps the chunk boundaries to whole frames, so the join is
+invisible and the video keeps the audio duration.
+
+### 12.2 Manual CSV + planner
+
+1. Sample the face centre (and, ideally, the width) in source pixels,
+   0.25–0.5 s apart:
    ```text
-   t,face_center_x
-   0.0,700
-   0.5,690
-   1.0,655
-   1.5,620
+   t,face_center_x,face_width
+   0.0,700,180
+   0.5,690,182
+   1.0,655,178
+   1.5,620,176
    ```
-2. Generate smoothed keyframes:
+   The third column is optional; without it the face is assumed to be ~22 % of
+   the crop width.
+2. Generate keyframes with the **qp** planner (default):
    ```bash
    python3 scripts/make_crop_track.py \
      --csv face_track.csv \
-     --crop-width 405 \
-     --source-width 1280 \
-     --smoothing 5 \
-     --dead-zone 0.03 \
-     --max-speed 110 \
+     --crop-width 1216 \
+     --source-width 3840 \
      --out crop_track.json
    ```
+   It measures the track, then solves
+   `min Σ(x_t − target_t)² + λΣ(x_t − x_{t−1})²` subject to a per-frame box
+   derived from the face margin and `|Δx| ≤ max_speed/fps`. The box wins over
+   the speed limit, so the face never leaves the margin. Output is dense
+   (15 fps) **linear** keyframes.
+
+   Knobs (all optional): `--preset`, `--margin`, `--smoothness` (seconds),
+   `--max-speed` (px/s). `--smoothness` is the tracking time constant, so it
+   behaves the same at 15, 30 or 60 fps; the internal λ is `(τ × fps)²`.
+
 3. Paste the `crop` object into the matching `video_parts[]` entry:
    ```json
    {
@@ -530,33 +590,42 @@ will jitter. The right approach is a **smoothed keyframed crop**.
          { "t": 4.0, "x": 500.0 },
          { "t": 9.0, "x": 480.0 }
        ],
-       "easing": "smoothstep"
+       "easing": "linear"
      }
    }
    ```
 
-The assembler turns keyframes into a continuous `crop x` expression. It holds
-the first value before the first keyframe and the last value after the last.
+### 12.3 Legacy planner (optional)
 
-### 12.2 Rules
+```bash
+python3 scripts/make_crop_track.py \
+  --csv face_track.csv --crop-width 405 --source-width 1280 \
+  --planner legacy --smoothing 5 --dead-zone 0.03 --max-speed 110 \
+  --out crop_track.json
+```
 
-- **Use smoothstep**, not linear, for anything longer than one move. Linear
-  interpolation changes velocity abruptly at each keyframe, which reads as a
-  jerk. Smoothstep has zero velocity at both ends of every segment.
-- **Dead zone 3–5%** of source width. Small head movements should not move the
-  crop.
-- **Speed limit 80–120 source px/s.** Faster looks like a camera whip.
+Moving average → dead zone → speed limit → sparse keyframes with
+`smoothstep`. Still the right choice for a single deliberate "move, then hold"
+beat, or when numpy is unavailable.
+
+### 12.4 Rules
+
+- **Let the planner measure, not guess.** A static shot should produce a
+  static crop; a walking speaker needs a longer time constant than a talking
+  head. `--preset auto` does this from face size and speed.
+- **Easing must match the sampling.** Dense keyframes (qp, 15 fps) use
+  `linear`; sparse hand-made keyframes use `smoothstep`. Smoothstep on dense
+  keyframes pulses (zero velocity at every sample); linear on sparse keyframes
+  jerks at every keyframe.
+- **Do not animate across a camera cut** — `track_faces.py` detects cuts and
+  starts a fresh path; a manual track must set a new `crop` per shot.
 - **Margin 10–15%** between the face and the crop edge.
-- **Split at camera cuts.** Do not animate the crop across a cut; use a new
-  crop for the new shot.
 - **Do not chase** a speaker who leaves the frame. Cut to a reaction shot or a
   wider shot.
-- **Sample sparsely.** 0.25–0.5 s is enough. Per-frame tracking is noisy and
-  produces a long, fragile expression.
 - **Check frames** at every keyframe and between them. A mathematically smooth
-  path can still look wrong.
+  path can still look wrong. Use `--debug-dir` and a contact sheet of the final.
 
-### 12.3 Manual expression
+### 12.5 Manual expression
 
 For a simple two-point move from x=700 to x=500 over 4 s:
 
@@ -568,13 +637,13 @@ crop=405:720:x='700+(-200)*((t/4)*(t/4)*(3-2*(t/4)))':y=0
 velocity. For multiple moves, use keyframes; the assembler generates the nested
 `if()` expression.
 
-### 12.4 When to cut instead
+### 12.6 When to cut instead
 
 Use a hard cut or a reaction shot instead of a crop move when:
 
 - the speaker crosses a camera cut;
 - the speaker leaves the frame;
-- the speaker moves faster than ~120 px/s;
+- the move would look like a camera whip (check the crop speed);
 - the background changes so much that a pan looks like a mistake;
 - the move would cross a caption or the face would leave the safe area.
 
@@ -592,6 +661,6 @@ Use a hard cut or a reaction shot instead of a crop move when:
 - [ ] Audio checked at the join for clicks or dropouts.
 - [ ] The effect does not cover a face, caption, or safe area.
 - [ ] Reaction shots return to the speaker and do not ping-pong every sentence.
-- [ ] A moving crop uses smoothstep, a dead zone, and a speed limit; frames
-      checked at every keyframe and between them.
+- [ ] A moving crop stays within its face margin and never animates across a
+      cut; dense paths use `linear`, sparse ones `smoothstep`; frames checked.
 - [ ] The final duration still fits the 30–90 s target.

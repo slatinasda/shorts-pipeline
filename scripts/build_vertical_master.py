@@ -253,6 +253,71 @@ def normalize_parts(edl: dict[str, Any], source: Path) -> tuple[dict, list, list
     return info, parts, chunks
 
 
+# FFmpeg's expression parser fails with 99 or more nested if() calls, so a
+# crop keyframe track can hold at most ~90 segments per filter chain. Dense
+# (15 fps) planner output routinely exceeds that; split the part into
+# contiguous chunks whose keyframes meet at a shared, interpolated boundary
+# value. Boundaries are snapped to the output frame grid so chunk durations
+# are whole frames and the concatenated video keeps the audio duration.
+MAX_KEYFRAME_SEGMENTS = 90
+
+
+def _crop_x_at(keyframes: list[tuple[float, float]], t: float) -> float:
+    if t <= keyframes[0][0]:
+        return keyframes[0][1]
+    for (t0, x0), (t1, x1) in zip(keyframes, keyframes[1:]):
+        if t <= t1:
+            span = t1 - t0
+            return x1 if span <= 0 else x0 + (x1 - x0) * (t - t0) / span
+    return keyframes[-1][1]
+
+
+def split_dense_parts(
+    parts: list[dict], fps: float = 30.0, limit: int = MAX_KEYFRAME_SEGMENTS
+) -> list[dict]:
+    result: list[dict] = []
+    for part in parts:
+        keyframes = list(part["crop_keyframes"])
+        if not keyframes or len(keyframes) <= limit:
+            result.append(part)
+            continue
+
+        if keyframes[0][0] > 0:
+            keyframes.insert(0, (0.0, keyframes[0][1]))
+        total = part["duration"]
+
+        # Pick boundary keyframes so each chunk stays inside the nesting limit.
+        boundaries: list[int] = []
+        index = 0
+        while index + limit - 1 < len(keyframes) - 1:
+            index += limit - 1
+            boundaries.append(index)
+
+        cuts = [0.0]
+        for boundary in boundaries:
+            snapped = round(keyframes[boundary][0] * fps) / fps
+            cuts.append(min(max(snapped, cuts[-1] + 1.0 / fps), total - 1.0 / fps))
+        cuts.append(total)
+
+        for position, (start, end) in enumerate(zip(cuts, cuts[1:])):
+            chunk_keys = [(0.0, _crop_x_at(keyframes, start))]
+            chunk_keys += [(t - start, x) for t, x in keyframes if start + 1e-6 < t < end - 1e-6]
+            chunk_keys.append((end - start, _crop_x_at(keyframes, end)))
+
+            chunk = dict(part)
+            chunk["in"] = part["in"] + start
+            chunk["duration"] = end - start
+            chunk["out"] = chunk["in"] + chunk["duration"]
+            chunk["crop_keyframes"] = chunk_keys
+            chunk["crop_x_expr"] = None
+            chunk["join"] = part["join"] if position == 0 else {"type": "cut"}
+            result.append(chunk)
+
+    for index, part in enumerate(result, 1):
+        part["index"] = index
+    return result
+
+
 # ---------------------------------------------------------------------------
 # Filter graph
 # ---------------------------------------------------------------------------
@@ -376,11 +441,12 @@ def build_video_filters(
 
 
 def build_audio_filters(
-    chunks: list[dict], info: dict, edl: dict
+    chunks: list[dict], info: dict, edl: dict, video_part_count: int | None = None
 ) -> tuple[str, str, float]:
     format_cfg = edl.get("format") or {}
     sample_rate = int(format_cfg.get("sample_rate", 48000))
-    video_part_count = len(edl.get("video_parts") or [])
+    if video_part_count is None:
+        video_part_count = len(edl.get("video_parts") or [])
 
     filters: list[str] = []
     for position, chunk in enumerate(chunks):
@@ -491,8 +557,11 @@ def main() -> None:
     output.parent.mkdir(parents=True, exist_ok=True)
 
     info, parts, chunks = normalize_parts(edl, source)
+    parts = split_dense_parts(parts, fps=float((edl.get("format") or {}).get("fps", 30)))
     video_filters, video_label, video_duration = build_video_filters(parts, info, edl)
-    audio_filters, audio_label, audio_duration = build_audio_filters(chunks, info, edl)
+    audio_filters, audio_label, audio_duration = build_audio_filters(
+        chunks, info, edl, video_part_count=len(parts)
+    )
 
     if abs(video_duration - audio_duration) > args.tolerance:
         message = (

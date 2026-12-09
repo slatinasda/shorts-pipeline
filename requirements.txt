@@ -8,3 +8,7 @@ Pillow>=9.2
 # CUDA-enabled torch build; check VRAM before using the turbo model.
 # See README §2.2. If turbo does not fit, use whisper.cpp instead.
 openai-whisper @ git+https://github.com/openai/whisper.git
+
+# Face/speaker tracking (scripts/track_faces.py). Optional for the caption
+# tools, required for automatic crop tracking. Installs its own numpy.
+opencv-python-headless>=4.8

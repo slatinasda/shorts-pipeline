@@ -70,6 +70,9 @@ Thumbs.db
 *.zip
 *.tar.gz
 
+# Downloaded ONNX models (scripts/track_faces.py fetches them on first run)
+scripts/models/*.onnx
+
 # ---------------------------------------------------------------------------
 # Secrets and local config
 # ---------------------------------------------------------------------------

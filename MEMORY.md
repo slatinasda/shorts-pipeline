@@ -179,20 +179,24 @@ Reaction shots are a creative choice, not only a fallback.
 
 ### 4.7 Smooth crop moves for a walking/drifting speaker
 
-- Sample the face centre every 0.25–0.5 s in source pixels.
-- Convert with `scripts/make_crop_track.py`:
+- Prefer `scripts/track_faces.py`: YuNet detection + tracking + constrained
+  path in one step; it rewrites the EDL crops and can write debug sheets.
+- Parameters are measured from the footage by default (`--preset auto`): face
+  size sets the margin, face speed sets the smoothing time constant and speed
+  limit, and a locked-off shot becomes a static crop. Presets `talking-head`,
+  `lecture`, `dynamic`, `static` override it.
+- Manual CSV: convert with `scripts/make_crop_track.py` (qp planner default):
   ```bash
   python3 scripts/make_crop_track.py \
     --csv face_track.csv \
-    --crop-width 405 \
-    --source-width 1280 \
-    --smoothing 5 \
-    --dead-zone 0.03 \
-    --max-speed 110 \
+    --crop-width 1216 \
+    --source-width 3840 \
     --out crop_track.json
   ```
-- Use `smoothstep` keyframes (zero velocity at each keyframe), a 3–5% dead
-  zone, and a speed limit of roughly 80–120 source px/s.
+  Output is dense 15 fps `linear` keyframes. Use `--planner legacy` for sparse
+  `smoothstep` "move, then hold" beats.
+- The planner keeps the face inside its margin box at all times; the speed
+  limit only shapes how eagerly it follows.
 - Keep 10–15% margin between the face and the crop edge.
 - Split at camera cuts; never animate the crop across a cut.
 - If the speaker leaves the frame, cut to a reaction shot or a wider shot; do
@@ -527,7 +531,7 @@ structure in [`WORKSPACE.md`](WORKSPACE.md) (“Many shorts from one video”):
 | First word clipped | SRT in-point starts inside the word | Move the in-point earlier; verify with Whisper |
 | Last word clipped | SRT out-point ends inside the word | Move the out-point later; verify with Whisper |
 | `CUDA out of memory` on `turbo` | Less than ~6 GB free VRAM | Close GPU apps, use CPU, or build whisper.cpp with `large-v3-turbo` (README §2.2) |
-| `whisper not found` | No `./venv`, `../venv`, or binary on `PATH` | `ln -s /path/to/whisper/venv venv` (gitignored) or set `WHISPER_BIN` |
+| `whisper not found` | No `./venv`, `../venv`, or binary on `PATH` | `python3 -m venv venv && ./venv/bin/pip install -r requirements.txt`, or set `WHISPER_BIN` |
 
 ---
 
@@ -552,7 +556,8 @@ structure in [`WORKSPACE.md`](WORKSPACE.md) (“Many shorts from one video”):
 | Tool | Purpose |
 |---|---|
 | `scripts/build_vertical_master.py` | EDL → vertical master; static/moving/keyframed crops, hard cuts or xfade, audio chunks, fades/acrossfade. |
-| `scripts/make_crop_track.py` | Face-position CSV → smoothed crop keyframes with dead zone and speed limit. |
+| `scripts/make_crop_track.py` | Face-position CSV → crop keyframes. qp planner (default) or legacy dead zone + speed limit. |
+| `scripts/track_faces.py` | YuNet face tracking + subject choice + EDL crop rewrite. |
 | `scripts/apply_face_zoom.py` | Smooth 6–10% face zoom/punch-in on a time range; apply to the no-subs master before captions. |
 | `scripts/build_caption_srt.py` | Multi-segment EDL + source SRT → word/grouped SRTs; optional cue map. |
 | `scripts/make_words_from_srt.py` | One continuous interval + source SRT → word/grouped SRTs. |

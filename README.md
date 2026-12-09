@@ -55,6 +55,7 @@ shorts-pipeline/
 │   ├── clean_caption_srt.py
 │   ├── make_shorts_ass.py
 │   ├── make_crop_track.py
+│   ├── track_faces.py
 │   ├── apply_face_zoom.py
 │   ├── qa_short.py
 │   └── verify_cuts.py
@@ -118,23 +119,22 @@ my-project/
 
 You need `ffmpeg` and `ffprobe` on `PATH`.
 
-### 2.1 Python venv (or a gitignored symlink)
+### 2.1 Python venv
 
-Install into `./venv`:
+Install into a real `./venv` (gitignored):
 
 ```bash
 cd /path/to/shorts-pipeline
 python3 -m venv venv
-source venv/bin/activate
-python -m pip install -r requirements.txt
+./venv/bin/python -m pip install -r requirements.txt
 ```
 
-If you already keep a Whisper venv elsewhere, symlink it instead of creating a
-second one. `venv` is gitignored, so the link is never committed:
+`requirements.txt` installs Whisper (with torch), Pillow and OpenCV. The first
+`transcribe.sh` run downloads the `turbo` weights to `~/.cache/whisper`
+(~1.6 GB); `large-v3`, `medium` and `small` land there too if you use them.
 
-```bash
-ln -s /path/to/whisper/venv venv
-```
+Prefer a real venv over a symlink: a shared Whisper venv that later gains a
+different torch/numpy version can break the caption and tracking scripts.
 
 `transcribe.sh` resolves `./venv`, `../venv`, `~/.venvs/whisper`, then
 `whisper` on `PATH`. Set `WHISPER_BIN=/path/to/whisper` to point at a specific
@@ -410,9 +410,29 @@ ffmpeg -y -ss 00:10:29 -i source.mp4 -frames:v 1 \
 If the speaker walks, leans, or the camera pans, a static crop will eventually
 cut the face. Track the face smoothly instead of re-centering on every frame.
 
-**Method:**
+**Method (automatic):**
 
-1. Sample the face centre every 0.5 s in source pixels. A CSV is enough:
+1. Track the speaker and rewrite the EDL crops in one step:
+   ```bash
+   python3 scripts/track_faces.py \
+     --edl renders/my-short/my-short.edl.json \
+     --out-edl renders/my-short/my-short.tracked.edl.json \
+     --csv-dir renders/my-short/tracks \
+     --debug-dir workspace/tmp/tracks
+   ```
+   YuNet face detection, track association, subject choice and cut detection.
+   The planner adapts per part: locked static shots stay locked, walking shots
+   get a longer smoothing time constant and a higher speed limit. In
+   multi-person shots it follows the face nearest the part's existing `crop.x`
+   (`--anchor existing`, default) or the most-detected face
+   (`--anchor dominant`).
+   `--debug-dir` writes annotated contact sheets of the chosen crop.
+2. Render the tracked EDL with `build_vertical_master.py` as usual.
+3. Inspect the contact sheet of the final before publishing.
+
+**Method (manual CSV):**
+
+1. Sample the face centre every 0.25–0.5 s in source pixels:
    ```text
    t,face_center_x
    0.0,700
@@ -420,34 +440,18 @@ cut the face. Track the face smoothly instead of re-centering on every frame.
    1.0,655
    1.5,620
    ```
-2. Convert to crop keyframes with `make_crop_track.py`:
+2. Convert with the default constrained planner. It measures the track and
+   picks margin/smoothing/speed itself (override with `--preset`,
+   `--margin`, `--smoothness`, `--max-speed`):
    ```bash
    python3 scripts/make_crop_track.py \
      --csv face_track.csv \
-     --crop-width 405 \
-     --source-width 1280 \
-     --smoothing 5 \
-     --dead-zone 0.03 \
-     --max-speed 110 \
+     --crop-width 1216 \
+     --source-width 3840 \
      --out crop_track.json
    ```
-3. Paste the resulting `crop` object into the matching `video_parts[]` entry:
-   ```json
-   {
-     "label": "A2",
-     "in": "00:10:04.500",
-     "out": "00:10:15.000",
-     "crop": {
-       "keyframes": [
-         { "t": 0.0, "x": 700.0 },
-         { "t": 4.0, "x": 500.0 },
-         { "t": 9.0, "x": 480.0 }
-       ],
-       "easing": "smoothstep"
-     }
-   }
-   ```
-4. Render a test and inspect frames at every keyframe and between them.
+3. Paste the resulting `crop` object into the matching `video_parts[]` entry
+   with `"easing": "linear"` (dense planner output).
 
 **Rules for smooth tracking:**
 

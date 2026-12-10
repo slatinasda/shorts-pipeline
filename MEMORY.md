@@ -182,8 +182,11 @@ Reaction shots are a creative choice, not only a fallback.
 - Prefer `scripts/track_faces.py`: YuNet detection + tracking + constrained
   path in one step; it rewrites the EDL crops and can write debug sheets.
 - Parameters are measured from the footage by default (`--preset auto`): face
-  size sets the margin, face speed sets the smoothing time constant and speed
-  limit, and a locked-off shot becomes a static crop. Presets `talking-head`,
+  size sets the margin, face speed sets the hold band + smoothing time constant
+  + speed limit, and a locked-off shot becomes a static crop.
+- The hold band (`--hold`, fraction of crop width) stops the crop chasing 1-2 px
+  head bobs: it moves only after the face leaves the band. This is the main
+  difference between a calm talking-head crop and a jittery one. Presets `talking-head`,
   `lecture`, `dynamic`, `static` override it.
 - Manual CSV: convert with `scripts/make_crop_track.py` (qp planner default):
   ```bash

@@ -422,7 +422,9 @@ cut the face. Track the face smoothly instead of re-centering on every frame.
    ```
    YuNet face detection, track association, subject choice and cut detection.
    The planner adapts per part: locked static shots stay locked, walking shots
-   get a longer smoothing time constant and a higher speed limit. In
+   get a longer smoothing time constant and a higher speed limit, and a hold
+   band keeps the crop still during small head movements (`--hold`, default
+   measured from face speed). In
    multi-person shots it follows the face nearest the part's existing `crop.x`
    (`--anchor existing`, default) or the most-detected face
    (`--anchor dominant`).

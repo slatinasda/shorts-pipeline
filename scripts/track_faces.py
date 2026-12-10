@@ -371,6 +371,8 @@ def main() -> None:
                         help="Override the auto face margin (fraction of crop width).")
     parser.add_argument("--smoothness", type=float, default=None,
                         help="Override the auto smoothing time constant, seconds.")
+    parser.add_argument("--hold", type=float, default=None,
+                        help="Override the hold band (fraction of crop width).")
     parser.add_argument("--lam", type=float, default=None,
                         help="Advanced: override the smoothing weight directly.")
     parser.add_argument("--max-speed", type=float, default=0.0,
@@ -457,6 +459,7 @@ def main() -> None:
             preset=args.preset,
             margin=args.margin,
             smoothness=args.smoothness,
+            hold=args.hold,
             max_speed=(args.max_speed or None),
             lam=args.lam,
             dense_fps=args.dense_fps,

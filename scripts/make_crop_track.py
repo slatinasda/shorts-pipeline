@@ -74,9 +74,9 @@ import numpy as np
 #: time constant in *seconds* (auto: derived from measured face speed).
 #: ``vmax_frac`` is the crop speed limit in crop widths per second.
 PRESETS: dict[str, dict[str, float]] = {
-    "talking-head": {"margin": 0.20, "smoothness": 0.40, "vmax_frac": 0.15},
-    "lecture": {"margin": 0.15, "smoothness": 0.19, "vmax_frac": 0.38},
-    "dynamic": {"margin": 0.12, "smoothness": 0.12, "vmax_frac": 0.70},
+    "talking-head": {"margin": 0.20, "smoothness": 0.32, "vmax_frac": 0.15, "hold": 0.12},
+    "lecture": {"margin": 0.15, "smoothness": 0.19, "vmax_frac": 0.38, "hold": 0.06},
+    "dynamic": {"margin": 0.12, "smoothness": 0.14, "vmax_frac": 0.70, "hold": 0.03},
     "static": {"force_static": 1.0},
 }
 
@@ -207,10 +207,18 @@ def profile_track(
     # and a wide shot does not over-constrain the path.
     margin = min(0.40, max(0.10, 0.5 * face_width / crop_width + 0.10))
 
-    # Time constant, chosen so the tracking lag stays under ~35% of the
-    # margin budget: lag ~= speed * tau.
-    budget = 0.35 * margin * crop_width
-    tau = min(0.60, max(0.10, budget / max(p95, 1.0)))
+    # Hold band: the crop stays still while the face moves less than this
+    # fraction of the crop width. Kills 1-2 px head-bob chasing, which reads as
+    # shimmer/blur on an upscaled crop. Adaptive: seated/slow footage gets a
+    # wide band (camera mostly locked), fast footage a narrow one (stay close).
+    hold = min(0.14, max(0.04, 0.16 - 0.20 * p95_frac))
+
+    # Optimal time constant. Inside the hold band there is no motion at all;
+    # when a move triggers it should settle before the face traverses another
+    # band and before it uses up half the margin:
+    #     tau <= min(hold, 0.5*margin) * crop_width / speed
+    budget = min(hold, 0.5 * margin) * crop_width
+    tau = min(0.35, max(0.12, budget / max(p95, 1.0)))
 
     # Speed limit: slightly below the subject's own peak speed, clamped to a
     # sane camera-move range (0.20 .. 0.70 crop widths per second). The box
@@ -228,6 +236,7 @@ def profile_track(
         "travel": travel,
         "travel_frac": travel_frac,
         "margin": margin,
+        "hold": hold,
         "tau": tau,
         "lam": (tau * dense_fps) ** 2,
         "max_speed": vmax_frac * crop_width,
@@ -243,6 +252,7 @@ def resolve_params(
     preset: str = "auto",
     margin: float | None = None,
     smoothness: float | None = None,
+    hold: float | None = None,
     max_speed: float | None = None,
     lam: float | None = None,
     dense_fps: float = 15.0,
@@ -256,6 +266,8 @@ def resolve_params(
             params["margin"] = override["margin"]
         if "smoothness" in override:
             params["tau"] = override["smoothness"]
+        if "hold" in override:
+            params["hold"] = override["hold"]
         if "vmax_frac" in override:
             params["max_speed"] = override["vmax_frac"] * crop_width
             params["max_speed_frac"] = override["vmax_frac"]
@@ -269,6 +281,8 @@ def resolve_params(
         params["margin"] = margin
     if smoothness is not None:
         params["tau"] = smoothness
+    if hold is not None:
+        params["hold"] = hold
     if max_speed is not None:
         params["max_speed"] = max_speed
         params["max_speed_frac"] = max_speed / crop_width
@@ -378,6 +392,7 @@ def _solve_segment(
     max_speed: float,
     dense_fps: float,
     iters: int,
+    dead: float = 0.0,
     weight: np.ndarray | None = None,
 ) -> np.ndarray:
     max_x = float(source_width - crop_width)
@@ -390,7 +405,7 @@ def _solve_segment(
         # Margin wider than the crop: fall back to centring on those frames.
         lo[empty] = target[empty]
         hi[empty] = target[empty]
-    return plan_crop_x(
+    x = plan_crop_x(
         target,
         lo,
         hi,
@@ -400,6 +415,25 @@ def _solve_segment(
         iters=iters,
         weight=weight,
     )
+    if dead > 0:
+        # Hold band in offset space: while the face is within `dead` px of the
+        # current crop centre there is no force at all, so the crop stays put.
+        # Only when the face pushes past the band does the target pull it back
+        # to the band edge. Solved iteratively (the band depends on the path).
+        for _ in range(3):
+            error = target - x
+            adjust = np.sign(error) * np.maximum(0.0, np.abs(error) - dead)
+            x = plan_crop_x(
+                x + adjust,
+                lo,
+                hi,
+                fps=dense_fps,
+                max_speed=max_speed,
+                lam=lam,
+                iters=iters,
+                weight=weight,
+            )
+    return x
 
 
 def build_crop_plan(
@@ -412,6 +446,7 @@ def build_crop_plan(
     preset: str = "auto",
     margin: float | None = None,
     smoothness: float | None = None,
+    hold: float | None = None,
     max_speed: float | None = None,
     dense_fps: float = 15.0,
     iters: int = 40,
@@ -448,6 +483,7 @@ def build_crop_plan(
             preset=preset,
             margin=margin,
             smoothness=smoothness,
+            hold=hold,
             max_speed=max_speed,
             lam=lam,
             dense_fps=dense_fps,
@@ -487,6 +523,7 @@ def build_crop_plan(
                 max_speed=params["max_speed"],
                 dense_fps=dense_fps,
                 iters=iters,
+                dead=params.get("hold", 0.0) * crop_width,
             )
         # Even offsets keep 4:2:0 chroma aligned and avoid sub-pixel shimmer.
         path = np.round(path / 2.0) * 2.0
@@ -563,7 +600,7 @@ def format_profile(profile: dict, params: dict) -> str:
         f"(p95 {profile['speed_p95_frac']:.2f} crop/s, "
         f"travel {profile['travel_frac']:.2f} crop, "
         f"face {profile['face_width']:.0f}px {profile['width_source']})\n"
-        f"Plan: margin {params['margin']:.3f}, "
+        f"Plan: margin {params['margin']:.3f}, hold {params['hold']:.3f}, "
         f"smoothness {params['tau']:.2f}s (lambda {params['lam']:.1f}), "
         f"vmax {params['max_speed_frac']:.2f} crop/s"
         + (", static lock" if params.get("static") else "")
@@ -601,6 +638,13 @@ def main() -> None:
         type=float,
         default=None,
         help="[qp] Smoothing time constant in seconds (default: auto).",
+    )
+    parser.add_argument(
+        "--hold",
+        type=float,
+        default=None,
+        help="[qp] Hold band as a fraction of crop width; the crop does not "
+        "move while the face stays inside it (default: auto, 0.08).",
     )
     parser.add_argument(
         "--max-speed",
@@ -669,6 +713,7 @@ def main() -> None:
             preset=args.preset,
             margin=args.margin,
             smoothness=args.smoothness,
+            hold=args.hold,
             max_speed=args.max_speed,
             lam=args.lam,
             dense_fps=args.dense_fps,

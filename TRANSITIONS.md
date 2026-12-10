@@ -524,9 +524,25 @@ part the tracker reports and uses:
 | Measurement | Chooses |
 |---|---|
 | median face width | margin = `0.5 × face + 10 % of crop`, clamped 10–40 % |
-| p95 face speed (crop widths/s) | smoothing time constant τ and speed limit |
+| p95 face speed | hold band, smoothing time constant τ, speed limit |
 | travel + speed | shot class: `static` / `drift` / `moving` / `dynamic` |
 | `static` shot | locked crop, two keyframes, zero camera motion |
+
+**Hold band (the "only move when needed" rule).** The crop does not move at
+all while the face stays within `hold × crop_width` of the crop centre; 1–2 px
+head bobs are ignored instead of being chased. When the face pushes past the
+band the target pulls it back to the band edge, so the camera glides only as
+far as necessary.
+
+```
+h  = clamp(0.16 - 0.20 * v95/W, 0.04, 0.14)     # hold, fraction of crop width
+τ  = clamp(min(h, 0.5*margin) * W / v95, 0.12, 0.35)   # seconds
+```
+
+with `W` the crop width and `v95` the p95 face speed in px/s. A seated talk
+gets a wide band (camera almost locked); a walking speaker gets a narrow one.
+`τ` guarantees the move settles before the face traverses another band and
+that the lag stays under half the margin — so it never reads as laggy.
 
 Force a class with `--preset talking-head | lecture | dynamic | static`, or
 override `--margin`, `--smoothness` (seconds) and `--max-speed` (px/s).
@@ -536,8 +552,6 @@ part's existing `crop.x` from the EDL and follows the face nearest that point,
 so a re-render keeps the editor's subject choice. `--anchor dominant` ignores
 the existing crop and follows the most-detected face (use it for fresh EDLs).
 Parts with only an `x_expr` pan have no single anchor and use `dominant`.
-Example on one short: a gesture-heavy part got τ = 0.14 s / 0.44 crop/s, a slow
-part was locked static, a walking part got τ = 0.17 s / 0.36 crop/s.
 
 Then render the tracked EDL as usual:
 

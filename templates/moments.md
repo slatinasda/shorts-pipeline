@@ -36,6 +36,6 @@ the source format; the names are a guide.
 - `idea` — worth trying.
 - `hold` — strong runner-up, not in the current top set.
 - `selected` — promoted to `index.md`.
-- `timed` — in/out fixed with protected joins and a clean end tail.
+- `timed` — in/out fixed with tight cuts and no added pause.
 - `promoted` — moved to `index.md` and a short folder.
 - `rejected` — not worth editing; keep the row for the record.

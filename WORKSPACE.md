@@ -65,12 +65,20 @@ python3 scripts/new_short.py \
 Then:
 
 1. Edit `workspace/renders/demo/demo.edl.json`.
-2. Protect internal joins, start tight, add the end tail, then verify:
+2. Protect joins, cap long internal pauses, rebuild the word SRT, then verify:
    ```bash
+   python3 scripts/trim_internal_pauses.py \
+     --edl workspace/renders/demo/demo.edl.json \
+     --srt workspace/srt/episode.srt \
+     --min-pause 0.40 --keep 0.10 --min-cut 0.02 --write
    python3 scripts/pad_cut_bounds.py \
      --edl workspace/renders/demo/demo.edl.json \
      --srt workspace/srt/episode.srt \
-     --write
+     --max-pad 0.05 --start-pad 0 --end-pad 0.05 --guard 0.02 --write
+   python3 scripts/build_words_from_edl.py \
+     --edl workspace/renders/demo/demo.edl.json \
+     --srt workspace/srt/episode.srt \
+     --out workspace/renders/demo/demo.words.srt
    python3 scripts/verify_cuts.py \
      --video workspace/source/source.mp4 \
      --times start,15.0,end
@@ -93,12 +101,15 @@ Then:
    ffmpeg -y -i workspace/renders/demo/demo.master_nosubs.mp4 \
      -vf "ass=workspace/renders/demo/demo.highlight.ass:fontsdir=fonts" \
      -c:v libx264 -crf 18 -preset medium -pix_fmt yuv420p \
-     -c:a copy -movflags +faststart \
+     -c:a copy -shortest -movflags +faststart \
      workspace/renders/demo/demo_vertical.mp4
 
    python3 scripts/qa_short.py \
      --video workspace/renders/demo/demo_vertical.mp4 \
      --master workspace/renders/demo/demo.master_nosubs.mp4
+   python3 scripts/analyze_pacing.py \
+     --video workspace/renders/demo/demo_vertical.mp4 \
+     --words workspace/renders/demo/demo.words.srt
    ```
 
 ---
@@ -263,6 +274,7 @@ Update `index.md` with its source in/out, duration, status and final file.
 - `templates/moments.md` — candidate moments table.
 - `templates/episode_index.md` — short dashboard.
 - `templates/short_README.md` — per-short EDL and QA notes.
+- `templates/reference_analysis.md` — reference Shorts pacing and breath study.
 
 ---
 

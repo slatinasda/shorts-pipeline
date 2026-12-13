@@ -100,6 +100,38 @@ def probe_duration(path: Path) -> float:
     return float(result.stdout.strip())
 
 
+def probe_stream_durations(path: Path) -> tuple[float | None, float | None]:
+    """Return the actual encoded video and audio stream durations."""
+    command = [
+        "ffprobe",
+        "-v",
+        "error",
+        "-show_entries",
+        "stream=codec_type,duration",
+        "-of",
+        "json",
+        str(path),
+    ]
+    result = subprocess.run(command, capture_output=True, text=True)
+    if result.returncode != 0:
+        return None, None
+    try:
+        streams = json.loads(result.stdout).get("streams") or []
+    except json.JSONDecodeError:
+        return None, None
+    video = audio = None
+    for stream in streams:
+        try:
+            duration = float(stream.get("duration", 0.0))
+        except (TypeError, ValueError):
+            continue
+        if stream.get("codec_type") == "video":
+            video = duration
+        elif stream.get("codec_type") == "audio":
+            audio = duration
+    return video, audio
+
+
 # ---------------------------------------------------------------------------
 # EDL validation
 # ---------------------------------------------------------------------------
@@ -531,8 +563,10 @@ def main() -> None:
     parser.add_argument(
         "--duration-source",
         choices=["warn", "shortest", "video", "audio"],
-        default="warn",
-        help="What to do if video and audio durations differ (default: warn).",
+        default="audio",
+        help="Which stream sets the output duration (default: audio). Audio is "
+        "the timing source; per-part frame rounding can make video a few frames "
+        "longer and leave a silent tail.",
     )
     parser.add_argument("--tolerance", type=float, default=0.15)
     args = parser.parse_args()
@@ -685,7 +719,20 @@ def main() -> None:
         raise SystemExit(f"ffmpeg failed with exit code {result.returncode}")
 
     rendered_duration = probe_duration(output)
+    video_actual, audio_actual = probe_stream_durations(output)
     print(f"Done: {output} ({rendered_duration:.3f}s)")
+    if video_actual is not None and audio_actual is not None:
+        drift = video_actual - audio_actual
+        print(
+            f"Streams: video {video_actual:.3f}s, audio {audio_actual:.3f}s "
+            f"(video-audio {drift:+.3f}s)"
+        )
+        if abs(drift) > 0.05:
+            print(
+                "WARNING: video and audio stream durations differ by more than "
+                "0.05s; check for a trailing freeze or cut audio.",
+                file=sys.stderr,
+            )
 
 
 if __name__ == "__main__":

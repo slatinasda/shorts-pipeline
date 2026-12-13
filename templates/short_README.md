@@ -34,18 +34,24 @@
 - Join 1:
 - Join 2:
 
-### Cut padding
+### Cut padding and pauses
 
-Run before verification. Starts tight on the first word, keeps a small end tail,
-and protects internal assembly joins without crossing into the next subtitle
-line:
+Cap internal pauses first, then protect the new split edges:
 
 ```bash
-python3 scripts/pad_cut_bounds.py \
-  --edl "{{SLUG}}.edl.json" \
+python3 scripts/trim_internal_pauses.py \
+  --edl "{{SLUG}}.tracked.edl.json" \
   --srt "{{SRT}}" \
-  --max-pad 1.0 --start-pad 0 --end-pad 0.35 --guard 0.10 --write
+  --min-pause 0.40 --keep 0.10 --min-cut 0.02 --write
+
+python3 scripts/pad_cut_bounds.py \
+  --edl "{{SLUG}}.tracked.edl.json" \
+  --srt "{{SRT}}" \
+  --max-pad 0.05 --start-pad 0 --end-pad 0.05 --guard 0.02 --write
 ```
+
+Rebuild the word SRT with `build_words_from_edl.py` or remap the old one with
+`remap_words_srt.py` when it has manual wording fixes.
 
 ---
 
@@ -110,8 +116,11 @@ fade in/out 20–30 ms
 
 Checked frames at:
 
-- [ ] Start tight on the first word; end has a small tail (about 0.35 s)
-      without pulling in the next word; internal joins protected.
+- [ ] Start tight on the first word; end tight on the last word; no added pause
+      at the start, end, or joins.
+- [ ] `analyze_pacing.py` passes: median gap <= 0.30 s, p90 <= 0.45 s, longest
+      gap <= 0.45 s, pause share <= 15%.
+- [ ] First 1-2 seconds use the strongest hook; no slow lead-in.
 - [ ] Opening includes a complete first word/sentence.
 - [ ] Ending includes a complete last word/sentence.
 - [ ] Speaker or engaged participant visible in every shot; reaction shots are allowed.

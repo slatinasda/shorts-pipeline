@@ -3,6 +3,9 @@
 # Caption tools:
 Pillow>=9.2
 
+# Pacing analysis (scripts/analyze_pacing.py).
+numpy>=1.24
+
 # Local Whisper helper (transcribe.sh).
 # This pulls in torch and the rest of the runtime. For GPU, install a
 # CUDA-enabled torch build; check VRAM before using the turbo model.

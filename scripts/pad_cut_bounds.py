@@ -6,14 +6,14 @@ end slightly before the last one. Cutting exactly on the cue edges therefore
 risks clipping a word.
 
 This script looks at the subtitle cue immediately *before* and *after* every
-audio run and protects internal assembly joins by extending them up to
-``--max-pad`` seconds into the pause. It stops ``--guard`` seconds before the
-neighbouring cue so the previous/next word is never pulled into the clip.
+audio run and protects internal assembly joins with a tight handle. The default
+is a 0.05 s maximum pad and a 0.02 s guard from the neighbouring cue, matching
+the reference Shorts profile. It does not add a pause.
 
-The first boundary stays tight on the first word by default (``--start-pad 0``).
-The final boundary keeps a small tail (``--end-pad 0.35`` by default), capped
-before the next cue so the next word is never pulled in. Matching video part
-boundaries are moved too, so the master keeps video and audio in sync.
+The first boundary stays tight on the first word (``--start-pad 0``). The final
+boundary ends tight on the last word (``--end-pad 0.05``), capped before the next
+cue so the next word is never pulled in. Matching video part boundaries are
+moved too, so the master keeps video and audio in sync.
 
 Run it after writing the EDL and before ``verify_cuts.py`` / rendering:
 
@@ -270,8 +270,8 @@ def compute_bounds(
     following = cues[last_index + 1] if last_index + 1 < len(cues) else None
 
     # Start: tight edges snap directly onto the first word. Internal joins
-    # extend into the pause up to ``start_pad`` and stop ``guard`` seconds
-    # after the previous cue.
+    # extend only by a tiny handle and stop ``guard`` seconds after the
+    # previous cue.
     warning_in = ""
     if tight_start:
         new_in = first["start"]
@@ -291,8 +291,8 @@ def compute_bounds(
             )
         new_in = max(0.0, min(old_in, target_in))
 
-    # End: the final boundary keeps a small tail (default 0.35 s) but never
-    # crosses the guard before the next cue. Internal joins extend only.
+    # End: the final boundary ends tight on the last word and never crosses
+    # the guard before the next cue. Internal joins extend only.
     warning_out = ""
     if tight_end:
         desired_out = last["end"] + end_pad
@@ -301,7 +301,7 @@ def compute_bounds(
             desired_out = min(desired_out, ceiling)
         new_out = max(last["end"], desired_out)
         if following is not None and following["start"] - guard <= last["end"] + EPS:
-            warning_out = "next cue is inside the guard band; no safe end tail"
+            warning_out = "next cue is inside the guard band; no safe end handle"
     else:
         desired_out = last["end"] + end_pad
         if following is not None:
@@ -441,8 +441,8 @@ def main() -> None:
     parser.add_argument(
         "--max-pad",
         type=float,
-        default=1.0,
-        help="Maximum extra time at internal assembly joins (default: 1.0s).",
+        default=0.05,
+        help="Maximum extra time at internal assembly joins (default: 0.05s).",
     )
     parser.add_argument(
         "--start-pad",
@@ -453,14 +453,14 @@ def main() -> None:
     parser.add_argument(
         "--end-pad",
         type=float,
-        default=0.35,
-        help="Tail after the last word (default: 0.35s), capped before the next cue.",
+        default=0.05,
+        help="Tail after the last word (default: 0.05s), capped before the next cue.",
     )
     parser.add_argument(
         "--guard",
         type=float,
-        default=0.10,
-        help="Safety gap kept from the previous/next cue (default: 0.10s).",
+        default=0.02,
+        help="Safety gap kept from the previous/next cue (default: 0.02s).",
     )
     parser.add_argument(
         "--align-tolerance",
@@ -519,7 +519,7 @@ def main() -> None:
     print(
         f"Pad: internal joins up to {args.max_pad:.3f}s, "
         f"start tight ({args.start_pad:.3f}s), "
-        f"end tail {args.end_pad:.3f}s, "
+        f"end handle {args.end_pad:.3f}s, "
         f"guard {args.guard:.3f}s from the neighbouring cue"
     )
     if source_duration is not None:

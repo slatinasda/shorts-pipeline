@@ -14,6 +14,28 @@ This prompt has three layers:
 
 Keep all candidates. Selecting a top set does not delete the runner-ups.
 
+## Hook and pacing rules
+
+These rules override any softer padding or slow-start habit.
+
+- **Strong hook first.** The first 1-2 seconds must be the strongest reason to
+  watch. Start on the strongest word, question, claim, or image. No intro, no
+  setup, no logo, no slow lead-in.
+- **No dead air.** Do not leave a pause at the start, end, or any join. Keep
+  only the speaker's natural micro-pauses, about 0.20-0.30 s. Cut anything
+  longer than 0.40 s down to about 0.20 s. Never leave a 0.5-2.4 s gap.
+- **Tight cuts.** Cut on the word with 20-30 ms audio fades. Use a 15-frame
+  source handle only as a search window for the word. At 30 fps, 15 frames is
+  0.5 s, so do not leave that handle as silence in the final.
+- **If a word is clipped,** extend only enough to complete the word, then stop.
+  Do not add a breath or a beat.
+- When the times are fixed, cap internal pauses first:
+  `scripts/trim_internal_pauses.py --min-pause 0.40 --keep 0.10 --min-cut 0.02`.
+- Then use tight padding:
+  `scripts/pad_cut_bounds.py --max-pad 0.05 --start-pad 0 --end-pad 0.05 --guard 0.02`.
+- Rebuild the word SRT with `scripts/build_words_from_edl.py`, then check the
+  final render with `scripts/analyze_pacing.py`.
+
 ---
 
 You are helping me turn a long video into YouTube Shorts.
@@ -119,7 +141,9 @@ application, closing, curiosity, supporting, evergreen, or experimental.
 
 Select for:
 
-- a clear hook in the first 1-2 seconds;
+- a very strong hook in the first 1-2 seconds; start on the strongest word or
+  idea, not on setup;
+- no added silence at the start, end, or joins;
 - one idea per short, 30-90 seconds assembled (45-65 is the sweet spot);
 - tension, surprise, disagreement, a strong opinion, a concrete story, a
   number, or an emotional beat;
@@ -127,13 +151,15 @@ Select for:
   punchline, or question;
 - lines that still make sense without the rest of the episode;
 - cuts on pauses or sentence boundaries so assembled parts sound continuous;
-- when the times are fixed, run `scripts/pad_cut_bounds.py`: start tight on
-  the first word, keep a small end tail, and protect internal joins without
-  crossing into the previous/next subtitle line.
+- when the times are fixed, run `scripts/pad_cut_bounds.py` with tight pads:
+  `--max-pad 0.05 --start-pad 0 --end-pad 0.05 --guard 0.02`. Start tight on
+  the first word, end tight on the last word, and do not leave a pause at a
+  join.
 
 Avoid:
 
 - intros, housekeeping, sponsor reads, and repeated points;
+- slow starts and long pauses, even small pauses at cuts;
 - fragments that need missing context;
 - moments that only work visually but have no spoken hook;
 - more than one idea in the same short.
@@ -235,9 +261,10 @@ generation pipeline without asking again unless you hit a blocker:
 1. Promote the selected shorts to `index.md`. Keep the full candidate list in
    `moments.md`.
 2. Write the EDL with exact source in/out points.
-3. Protect internal joins and set the edges with `scripts/pad_cut_bounds.py`:
-   start tight on the first word and keep a small end tail, never into the
-   previous/next word.
+3. Protect internal joins and set the edges with `scripts/pad_cut_bounds.py`
+   using tight pads (`--max-pad 0.05 --start-pad 0 --end-pad 0.05 --guard 0.02`):
+   start tight on the first word, end tight on the last word, and leave no
+   audible pause at a join.
 4. Verify cut boundaries with `scripts/verify_cuts.py`.
 5. Build the vertical master with `scripts/build_vertical_master.py`.
 6. Build captions: `build_caption_srt.py` → `make_2word_srt.py` →

@@ -1,20 +1,25 @@
 #!/usr/bin/env python3
-"""Cut long internal silence pauses out of an EDL.
+"""Cap long internal pauses in an EDL to the reference Shorts profile.
 
-The script looks at consecutive word cues inside each video/audio interval. If
-the gap between two words is at least ``--min-pause`` seconds, it cuts the
-middle of that gap and leaves ``--keep`` seconds of room tone on each side (default 0.25 s,
-about 0.5 s total). The
-result is a tighter clip with no dead air and no words cut.
+Reference Shorts keep natural breaths of roughly 0.2-0.3 s between words. They
+do not leave 0.5-2.0 s of dead air. This script reads consecutive word cues
+inside each video/audio interval. When the gap between two words is at least
+``--min-pause`` seconds, it cuts the middle of the gap and leaves ``--keep``
+seconds of room tone on each side (default 0.10 s, about 0.20 s total).
+
+The result matches the measured reference profile: a natural micro-pause after
+a cut, never a long silence. Words are not cut, and matching video parts are
+split too. Crop keyframes are rebased to each new piece so the framing stays on
+the same source frames.
 
 This is for pauses *inside* a selected piece. Gaps between separately assembled
 source ranges are handled by the EDL join itself, not by this script.
 
 Example:
     python3 scripts/trim_internal_pauses.py \
-        --edl renders/my-short/my-short.edl.json \
+        --edl renders/my-short/my-short.tracked.edl.json \
         --srt episode.srt \
-        --min-pause 1.0 --keep 0.25 --write
+        --min-pause 0.40 --keep 0.10 --min-cut 0.02 --write
 
 Use the default (no ``--write``) for a dry run.
 """
@@ -22,6 +27,7 @@ Use the default (no ``--write``) for a dry run.
 from __future__ import annotations
 
 import argparse
+import copy
 import json
 import re
 from pathlib import Path
@@ -95,6 +101,85 @@ def load_edl(path: Path) -> dict[str, Any]:
     if not isinstance(data, dict):
         raise SystemExit("EDL root must be a JSON object")
     return data
+
+
+def crop_x_at(keyframes: list[dict[str, Any]], t: float) -> float:
+    """Interpolate the crop x position at part-relative time ``t``."""
+    if not keyframes:
+        return 0.0
+    first_t = parse_time(keyframes[0].get("t"), "crop.keyframes.t")
+    if t <= first_t:
+        return float(keyframes[0].get("x", 0.0))
+    for previous, following in zip(keyframes, keyframes[1:]):
+        t0 = parse_time(previous.get("t"), "crop.keyframes.t")
+        t1 = parse_time(following.get("t"), "crop.keyframes.t")
+        if t <= t1:
+            x0 = float(previous.get("x", 0.0))
+            x1 = float(following.get("x", 0.0))
+            span = t1 - t0
+            return x1 if span <= EPS else x0 + (x1 - x0) * (t - t0) / span
+    return float(keyframes[-1].get("x", 0.0))
+
+
+def rebase_crop(
+    item: dict[str, Any],
+    old_start: float,
+    new_start: float,
+    new_end: float,
+    report: list[str],
+) -> None:
+    """Slice a moving crop for one new sub-interval.
+
+    Crop keyframe ``t`` is relative to the old part start. After a split, the
+    new part starts at ``new_start``, so every retained keyframe moves earlier
+    by that offset and the two new edges get interpolated values.
+    """
+    crop = item.get("crop")
+    if not isinstance(crop, dict):
+        return
+    keyframes = crop.get("keyframes")
+    if not keyframes:
+        return
+    if crop.get("x_expr"):
+        report.append(
+            f"    WARNING {item.get('label', '?')}: crop uses clip-relative "
+            "x_expr; split the path manually"
+        )
+        return
+
+    offset = new_start - old_start
+    duration = new_end - new_start
+    relative_end = new_end - old_start
+    points: list[tuple[float, float]] = []
+    for keyframe in keyframes:
+        if not isinstance(keyframe, dict) or "t" not in keyframe:
+            continue
+        key_t = parse_time(keyframe["t"], "crop.keyframes.t") - offset
+        if -EPS <= key_t <= duration + EPS:
+            points.append(
+                (
+                    min(max(key_t, 0.0), duration),
+                    float(keyframe.get("x", 0.0)),
+                )
+            )
+    points.append((0.0, crop_x_at(keyframes, offset)))
+    points.append((duration, crop_x_at(keyframes, relative_end)))
+    points.sort(key=lambda point: point[0])
+
+    merged: list[tuple[float, float]] = []
+    for point_t, point_x in points:
+        if merged and abs(point_t - merged[-1][0]) < 0.001:
+            merged[-1] = (point_t, point_x)
+        else:
+            merged.append((point_t, point_x))
+    if len(merged) < 2:
+        merged = [(0.0, merged[0][1]), (duration, merged[0][1])]
+
+    item["crop"] = copy.deepcopy(crop)
+    item["crop"]["keyframes"] = [
+        {"t": round(point_t, 3), "x": round(point_x, 3)}
+        for point_t, point_x in merged
+    ]
 
 
 def split_interval(
@@ -179,10 +264,12 @@ def trim_items(
             f"{len(pieces)} pieces, removed {total_cut:.3f}s"
         )
         for index, (piece_start, piece_end) in enumerate(pieces):
-            piece = dict(item)
+            piece = copy.deepcopy(item)
             piece["in"] = fmt_time(piece_start)
             piece["out"] = fmt_time(piece_end)
             piece["join"] = join if index == 0 else {"type": "cut"}
+            if kind == "video":
+                rebase_crop(piece, start, piece_start, piece_end, report)
             result.append(piece)
             report.append(
                 f"    {fmt_time(piece_start)}–{fmt_time(piece_end)} "
@@ -200,20 +287,21 @@ def main() -> None:
     parser.add_argument(
         "--min-pause",
         type=float,
-        default=1.0,
-        help="Only cut gaps at least this long (default: 1.0s).",
+        default=0.40,
+        help="Only cut gaps at least this long (default: 0.40s).",
     )
     parser.add_argument(
         "--keep",
         type=float,
-        default=0.25,
-        help="Room tone left on each side of the cut (default: 0.25s).",
+        default=0.10,
+        help="Room tone left on each side of the cut (default: 0.10s, "
+        "so the resulting pause is about 0.20s).",
     )
     parser.add_argument(
         "--min-cut",
         type=float,
-        default=0.2,
-        help="Do not make a cut shorter than this (default: 0.2s).",
+        default=0.02,
+        help="Do not make a cut shorter than this (default: 0.02s).",
     )
     parser.add_argument(
         "--write",
@@ -248,8 +336,9 @@ def main() -> None:
     print(f"EDL: {edl_path}")
     print(f"SRT: {args.srt} ({len(cues)} cues)")
     print(
-        f"Rule: cut gaps >= {args.min_pause:.3f}s, "
-        f"keep {args.keep:.3f}s on each side"
+        f"Rule: cut gaps >= {args.min_pause:.3f}s, keep {args.keep:.3f}s "
+        f"on each side (about {2 * args.keep:.2f}s total), "
+        "matching the reference Shorts profile"
     )
 
     new_chunks = trim_items(

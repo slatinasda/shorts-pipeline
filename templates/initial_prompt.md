@@ -20,7 +20,9 @@ These rules override any softer padding or slow-start habit.
 
 - **Strong hook first.** The first 1-2 seconds must be the strongest reason to
   watch. Start on the strongest word, question, claim, or image. No intro, no
-  setup, no logo, no slow lead-in.
+  setup, no "Но да видим..." or "Но колко често...". If the first line is
+  setup, move the first cut later onto the strongest existing line with
+  `scripts/trim_edl_start.py`; do not invent a line.
 - **No dead air.** Do not leave a pause at the start, end, or any join. Keep
   only the speaker's natural micro-pauses, about 0.20-0.30 s. Cut anything
   longer than 0.40 s down to about 0.20 s. Never leave a 0.5-2.4 s gap.

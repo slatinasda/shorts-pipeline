@@ -49,6 +49,7 @@ shorts-pipeline/
 │   ├── new_short.py
 │   ├── pad_cut_bounds.py
 │   ├── trim_internal_pauses.py
+│   ├── trim_edl_start.py
 │   ├── build_words_from_edl.py
 │   ├── remap_words_srt.py
 │   ├── analyze_pacing.py
@@ -489,6 +490,18 @@ python3 scripts/pad_cut_bounds.py \
   --srt episode.srt \
   --max-pad 0.05 --start-pad 0 --end-pad 0.05 --guard 0.02 --write
 ```
+
+If the opening is still setup, move the first cut to a later, stronger line
+before rebuilding captions:
+
+```bash
+python3 scripts/trim_edl_start.py \
+  --edl renders/my-short/my-short.tracked.edl.json \
+  --new-start 00:29:38.430 --write
+```
+
+The helper drops earlier chunks, trims the first remaining chunk, and rebases
+moving-crop keyframes. Remap the word SRT afterward with `remap_words_srt.py`.
 
 #### 4.2.3 Reference pacing profile
 

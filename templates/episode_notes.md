@@ -2,6 +2,7 @@
 
 **Source:** `{{SOURCE}}`
 **SRT:** `{{SRT}}`
+**Analysis:** `analysis.md`
 **Duration:** ___
 **Frame rate:** ___
 **Audio track:** `0:a:0`

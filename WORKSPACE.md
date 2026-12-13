@@ -120,12 +120,15 @@ workspace/
 │       ├── video.mkv              # symlink or copy (ignored)
 │       ├── subtitles.srt          # source/translated SRT (ignored)
 │       ├── english.srt            # optional original-language SRT
+│       ├── youtube.<lang>.srt     # YouTube captions, wording reference (ignored)
+│       ├── youtube.<lang>.md      # deduped readable copy (ignored)
 │       └── source.md              # source notes: duration, fps, audio track
 ├── projects/
 │   └── <episode-slug>/
+│       ├── analysis.md            # whole-source thesis, argument map, teaching, arc
 │       ├── episode.md             # speakers, camera map, recurring crop notes
-│       ├── moments.md             # candidate moments before they become shorts
-│       ├── index.md               # dashboard: every short + status + final link
+│       ├── moments.md             # every candidate, including runner-ups
+│       ├── index.md               # selected set + dashboard + status + final links
 │       ├── shorts/
 │       │   ├── 01_<short-slug>/
 │       │   │   ├── 01_<short-slug>.edl.json
@@ -151,6 +154,10 @@ workspace/
         └── 01_<short-slug>.mp4 -> ../../projects/.../01_<short-slug>_vertical.mp4
 ```
 
+`youtube.<lang>.srt` is the raw caption track; `youtube.<lang>.md` is a deduped
+reading copy. Both are wording references only; Whisper `video.srt` remains the
+timing source. See README §4.1.1 for the `yt-dlp` command.
+
 ### Naming
 
 - **Episode slug:** lowercase, hyphens, no spaces:
@@ -168,9 +175,10 @@ workspace/
 
 | File | Purpose |
 |---|---|
+| `analysis.md` | Whole-source thesis, argument map, core teaching, emotional arc, audience role, key illustrations, sensitive lines, implications for shorts. |
 | `episode.md` | Source path, duration, fps, audio track, language, speakers, camera map, recurring crop notes. |
-| `moments.md` | Candidate moments with in/out, duration, hook, and status. A holding area before a short is promoted. |
-| `index.md` | The source of truth: every short, source in/out, duration, status, final file, notes. |
+| `moments.md` | **Every** candidate with in/out, duration, hook, message role and status. Runner-ups stay here; the selected set is promoted to `index.md`. |
+| `index.md` | The selected top-impact set: every short, source in/out, duration, status, final file, notes. |
 | `shorts/<NN_slug>/README.md` | EDL, crop choices, caption commands, QA, known issues for that short. |
 
 ### Status flow
@@ -211,6 +219,8 @@ Update `index.md` after every stage. Do not rely on filenames alone.
    review notes).
 10. Run `git status` only to check the tracked core; the workspace is ignored
     and should never appear.
+11. Keep every candidate in `moments.md`. The selected top-impact set goes in
+    `index.md`; runner-ups stay in `moments.md` with `hold` status.
 
 ### Scaffold the episode structure
 
@@ -222,9 +232,10 @@ mkdir -p \
   "workspace/tmp/$EP"/{wav,frames,tests} \
   "workspace/published/$EP"
 
-cp templates/episode_notes.md "workspace/projects/$EP/episode.md"
-cp templates/moments.md      "workspace/projects/$EP/moments.md"
-cp templates/episode_index.md "workspace/projects/$EP/index.md"
+cp templates/analysis.md       "workspace/projects/$EP/analysis.md"
+cp templates/episode_notes.md  "workspace/projects/$EP/episode.md"
+cp templates/moments.md        "workspace/projects/$EP/moments.md"
+cp templates/episode_index.md  "workspace/projects/$EP/index.md"
 ```
 
 Then create a short inside the episode:

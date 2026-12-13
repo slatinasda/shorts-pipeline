@@ -12,3 +12,7 @@ openai-whisper @ git+https://github.com/openai/whisper.git
 # Face/speaker tracking (scripts/track_faces.py). Optional for the caption
 # tools, required for automatic crop tracking. Installs its own numpy.
 opencv-python-headless>=4.8
+
+# Optional: pull YouTube published/auto captions as a wording reference.
+# Not needed for local-only sources. See README §4.1.1.
+# yt-dlp

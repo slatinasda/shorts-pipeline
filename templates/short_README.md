@@ -4,6 +4,9 @@
 **Format:** 1080×1920, 30 fps, H.264 + AAC stereo
 **Source:** `{{SOURCE}}`
 **SRT:** `{{SRT}}`
+**Message role:** thesis / tension / mirror / application / closing / curiosity / supporting / evergreen
+**Why this short:**
+**Role note:** use the role that fits the source format; the list above is a guide.
 
 > Commands below assume the pipeline scripts are at `scripts/` relative to this
 > project. Adjust the paths if the pipeline lives elsewhere.
@@ -66,6 +69,10 @@ python3 scripts/build_caption_srt.py \
 python3 scripts/make_2word_srt.py \
   "{{SLUG}}.words.srt" "{{SLUG}}.2line.srt" \
   "{{SLUG}}.2line.optimized.srt" --size 133
+
+python3 scripts/clean_caption_srt.py \
+  "{{SLUG}}.2line.optimized.srt" \
+  "{{SLUG}}.2line.optimized.srt"
 
 python3 scripts/make_shorts_ass.py \
   "{{SLUG}}.2line.optimized.srt" "{{SLUG}}.highlight.ass" \

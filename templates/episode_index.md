@@ -2,8 +2,10 @@
 
 **Source:** `sources/{{EPISODE}}/video.mkv`
 **SRT:** `sources/{{EPISODE}}/subtitles.srt`
+**Analysis:** `analysis.md`
 **Episode notes:** `episode.md`
 **Candidate moments:** `moments.md`
+**Selection:** top-impact set; runner-ups stay in `moments.md`.
 
 ---
 

@@ -70,6 +70,7 @@ shorts-pipeline/
 │   └── face_track.example.csv
 ├── templates/
 │   ├── initial_prompt.md
+│   ├── analysis.md
 │   ├── short_README.md
 │   ├── episode_notes.md
 │   ├── moments.md
@@ -115,11 +116,22 @@ my-project/
         └── README.md
 ```
 
+Episode-grouped projects also keep `analysis.md` (whole-source thesis,
+argument map, teaching, arc, sensitive lines) and `moments.md` (every
+candidate, including runner-ups) next to `index.md`. The selected top-impact
+set goes in `index.md`; the rest stay in `moments.md`.
+
 ---
 
 ## 2. Install
 
 You need `ffmpeg` and `ffprobe` on `PATH`.
+
+For YouTube-hosted sources, `yt-dlp` is optional but recommended: it pulls the
+published or auto-generated captions as a **wording reference** before Whisper.
+It does not replace the word-level transcript used for cut timing. See
+[§4.1.1](#411-youtube-sources-pull-auto-captions-for-wording). Install it with
+`pip install -U yt-dlp` or your package manager.
 
 ### 2.1 Python venv
 
@@ -240,8 +252,9 @@ directly and feed the resulting word-level SRT into the caption scripts.
 ## 3. The recipe at a glance
 
 ```bash
-# 1. Pick and time the moment (templates/initial_prompt.md)
-# 2. Inspect framing and camera cuts
+# 1. Transcribe, analyze the whole source, and list every candidate
+#    (templates/initial_prompt.md -> analysis.md + moments.md)
+# 2. Select the top-impact set, then inspect framing and camera cuts
 ffprobe -v error -show_format -show_streams source.mp4 -of json
 
 # 3. Write the EDL
@@ -299,23 +312,107 @@ python3 scripts/verify_cuts.py \
 
 ### 4.1 Start with the initial prompt
 
-For a new MP4, use
+For a new long video, use
 [`templates/initial_prompt.md`](templates/initial_prompt.md) before choosing a
 moment. It tells the agent to:
 
-1. reuse a timestamped `.srt`/`.vtt`/Whisper `.json` for moment selection;
+1. reuse a timestamped `.srt`/`.vtt`/Whisper `.json` for analysis and moment
+   selection;
 2. run `./transcribe.sh "<source>" -m 1` if it is missing, incomplete, or only
    sentence-level;
-3. read the transcript and return ranked candidate moments;
-4. stop for approval instead of rendering blindly.
+3. read the **whole** transcript and write `analysis.md`: thesis, argument map,
+   core teaching, emotional arc, audience role, illustrations, sensitive lines,
+   and implications for shorts;
+4. put **every** candidate in `moments.md`, including supporting, curiosity,
+   evergreen, experimental, and runner-up moments;
+5. select the top-impact set from that full list, allowing non-contiguous
+   assembly, and explain why each selected short is in and why the main
+   runner-ups are not;
+6. stop for approval instead of rendering blindly.
 
-Replace `{{SOURCE}}` with the MP4 path. You can also tell the agent:
+Replace `{{SOURCE}}` with the source path. You can also tell the agent:
 “Read `templates/initial_prompt.md` and follow it for `<source>`.”
 
 The prompt is deliberately gated: no EDL, master, or caption work starts until
-you approve the moment(s) and finish content refinements. After that approval
-the agent proceeds through the generation pipeline end to end: EDL → verify
-cuts → vertical master → captions → burn → QA → package.
+you approve the top-impact set and finish content refinements. After that
+approval the agent proceeds through the generation pipeline end to end: EDL →
+verify cuts → vertical master → captions → burn → QA → package.
+
+The full candidate list stays in `moments.md`. The selected set is promoted to
+`index.md`; selecting a top set does not delete the runner-ups.
+
+#### 4.1.1 YouTube sources: pull auto captions for wording
+
+When the source is a YouTube video (or a local download whose video ID you
+know), pull the subtitle tracks before or alongside Whisper. This gives you a
+reliable wording reference and quote checking; Whisper still supplies the
+word-level timing.
+
+```bash
+cd workspace/sources/<episode>
+
+# Inspect what is available first.
+yt-dlp --list-subs "https://www.youtube.com/watch?v=<ID>"
+
+# Download published and auto captions. `<lang>-orig` is usually the
+# original-language auto track; for example `bg,bg-orig`.
+yt-dlp --skip-download \
+  --write-subs --write-auto-subs \
+  --sub-langs "<lang>,<lang>-orig" \
+  --sub-format "srt/vtt/best" \
+  --convert-subs srt \
+  -o "%(id)s.%(ext)s" \
+  "https://www.youtube.com/watch?v=<ID>"
+```
+
+Rules:
+
+- `--write-subs` gets published subtitles; `--write-auto-subs` gets YouTube's
+  ASR. Prefer published subtitles when they exist.
+- Auto captions are a **wording reference, not a timing source**. They are
+  rolling: consecutive cues overlap and repeat the previous line. Dedupe them
+  into a readable transcript before reading, and never feed the raw rolling SRT
+  to the caption scripts.
+- Still run `./transcribe.sh "<source>" -m 1` for word-level cues. Use the
+  YouTube text to correct Whisper spelling and to verify quotes.
+- Fetch only the languages you need. If YouTube returns HTTP 429, stop and
+  retry later; do not retry in a loop. `--cookies-from-browser` can help with
+  age/login restrictions, but never commit cookies.
+- Keep the files under `workspace/sources/<episode>/`:
+  `youtube.<lang>.srt` plus a deduped `youtube.<lang>.md` reading copy. Raw
+  `.srt` files are already gitignored.
+
+#### 4.1.2 Whole-source analysis and the two-layer shortlist
+
+A shortlist built only from keyword hits can miss the source's actual message.
+Before choosing moments, read the whole transcript and write `analysis.md` with:
+
+- a one-sentence thesis;
+- the argument or teaching in 4-9 timestamped movements;
+- the core claims, convictions, or lessons, and the application or takeaway it
+  asks of the viewer/listener;
+- the emotional and rhetorical arc;
+- the audience or interlocutor role;
+- key illustrations and whether they are message-central or supporting;
+- misreadings, sensitive lines, and context a short must keep;
+- implications for the short set.
+
+Use [`templates/analysis.md`](templates/analysis.md) as the scaffold.
+
+After the analysis, the shortlist is two layers:
+
+1. **`moments.md` keeps every candidate.** Include message-central moments,
+   tension, mirror, application, closing, curiosity, supporting, evergreen, and
+   experimental pieces. Runner-ups stay here; do not delete them.
+2. **`index.md` holds the selected top-impact set.** Select 3 (or the number
+   the user asks for) from the full list. Prefer a set that forms an arc:
+   mind → mirror → will, thesis → tension → application, or problem → turn →
+   call. Non-contiguous assembly is allowed. Each selected short must stand
+   alone and be 30-90 seconds.
+
+Explain why each selected short is in the set and why the main runner-ups are
+not. If the source has no clear central message, say so and select the best
+standalone candidates instead of forcing an arc.
 
 ### 4.2 Selection rules
 
@@ -332,6 +429,27 @@ Choose a self-contained 30–90 second passage:
 You may assemble non-contiguous source parts. Cut on pauses or sentence
 boundaries. The audio must remain continuous across cuts that are supposed to
 feel continuous; use a short audio fade or crossfade when it does not.
+
+#### 4.2.1 Top-impact selection from the full list
+
+Keep the full candidate list in `moments.md`. Select the top set from it; do
+not silently drop a candidate because it is not selected.
+
+- Default to the top 3, or the number the user asks for.
+- Prefer an arc over isolated facts. A good set can be:
+  - **mind → mirror → will**;
+  - **thesis → tension → application**;
+  - **problem → turn → call**.
+- Non-contiguous assembly is allowed. Combine the strongest setup, turn, and
+  landing even if they are minutes apart.
+- Each selected short must still stand alone, start on a hook, and land on a
+  sentence, question, or punchline.
+- Do not let a shareable curiosity fact displace a message-central short unless
+  the user asks for a broad batch.
+- If the source has no clear central message, select the best standalone
+  candidates instead of forcing an arc.
+- Record the selected set in `index.md`; keep the runner-ups in `moments.md`
+  with `hold` status.
 
 ---
 

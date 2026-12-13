@@ -75,13 +75,63 @@ renders/<slug>/
 
 ## 3. Moment selection
 
-For a new MP4, start from `templates/initial_prompt.md`. It checks for a
-timestamped transcript, runs `transcribe.sh` if needed, and returns ranked
-moments. Do not start the generation pipeline until the user approves the
-moment(s) and content refinements are done. After that approval, proceed
-end-to-end through EDL, cut verification, master, captions, burn, and QA.
+For a new long video, start from `templates/initial_prompt.md`. It uses a
+three-stage workflow: whole-source analysis first, then full candidate
+discovery, then a top-impact selection. Do not start the generation pipeline
+until the user approves the selected set and content refinements are done.
+After that approval, proceed end-to-end through EDL, cut verification, master,
+captions, burn, and QA.
 
-Choose a self-contained 30–60 second passage:
+For a YouTube-hosted source, `yt-dlp` can also supply published/auto captions
+as a **wording reference** (README §4.1.1). Treat rolling auto captions as text
+only: dedupe them, never feed the raw rolling SRT to the caption scripts, and
+still run Whisper with `-m 1` for word-level timing.
+
+### 3.1 Whole-source analysis first
+
+Read the **entire** transcript before choosing moments, and write `analysis.md`
+(template: `templates/analysis.md`):
+
+- one-sentence thesis;
+- argument or teaching in 4-9 timestamped movements;
+- core claims, convictions, or lessons, and the application or takeaway it asks
+  of the viewer/listener;
+- emotional and rhetorical arc;
+- audience or interlocutor role;
+- key illustrations and whether they are message-central or supporting;
+- misreadings, sensitive lines, and context a short must keep;
+- implications for the short set.
+
+A keyword search is not an analysis. If the source is a different format
+(interview, panel, narrative, tutorial), adapt the labels but keep the same
+depth.
+
+### 3.2 Keep every candidate
+
+Put **every** candidate in `moments.md`, including message-central moments,
+tension, mirror, application, closing, curiosity, supporting, evergreen, and
+experimental pieces. Note each candidate's message role. Do not delete
+runner-ups because they are not in the top set; they are useful for later
+batches, alternate angles, and platform tests.
+
+### 3.3 Select the top-impact set
+
+Using the whole-source analysis, choose the top 3 (or the number the user asks
+for) from the full list. Prefer a set that forms an arc:
+
+- **mind → mirror → will**;
+- **thesis → tension → application**;
+- **problem → turn → call**.
+
+Non-contiguous assembly is allowed. Each selected short must stand alone and be
+30-90 seconds. Promote the selected set to `index.md`; keep the runner-ups in
+`moments.md` with `hold` status. Explain why each selected short is in and why
+the main runner-ups are not. If the source has no clear central message, say so
+and select the best standalone candidates instead of forcing an arc.
+
+### 3.4 Selection rules
+
+Choose a self-contained 30-90 second passage (45-65 is the sweet spot):
 
 - starts on a sentence or a strong thought;
 - ends on a sentence, punchline, or question;
@@ -90,7 +140,7 @@ Choose a self-contained 30–60 second passage:
 
 You may assemble **non-contiguous parts**. Keep the audio continuous across
 cuts that are supposed to feel continuous. Cut on pauses. If a jump feels
-unnatural, add a 0.1–0.2 s audio crossfade or a short visual dissolve.
+unnatural, add a 0.1-0.2 s audio crossfade or a short visual dissolve.
 
 Build the EDL before touching ffmpeg. Use exact source times, but treat SRT
 cue times as approximate anchors. Start tight on the first word and leave a
@@ -445,6 +495,11 @@ python3 scripts/make_shorts_ass.py \
 - Multi-segment EDL: `scripts/build_caption_srt.py` with the same EDL.
 - Optional cue map for cues that are late/early.
 
+**YouTube captions pulled with `yt-dlp` are not a timing source.** They are
+rolling, overlap and repeat lines, so dedupe them before reading. Use them to
+correct Whisper's wording and verify quotes; keep Whisper `-m 1` as the
+word-level timing source. See README §4.1.1.
+
 ### 8.2 Layout
 
 - 2 words per rendered line where possible.
@@ -523,6 +578,8 @@ ffmpeg -i "$FINAL" \
 
 Write `renders/<slug>/README.md` with:
 
+- message role and why this short is in the selected set;
+- link to the episode `analysis.md`;
 - EDL table: source in/out, duration, crop X, why;
 - camera cuts and crop changes;
 - audio joins and omitted material;
@@ -647,4 +704,6 @@ structure in [`WORKSPACE.md`](WORKSPACE.md) (“Many shorts from one video”):
 | `scripts/verify_cuts.py` | Whisper verification around cuts/joins. |
 | `scripts/new_short.py` | Scaffold a new short folder + EDL + README. |
 | `transcribe.sh` | Portable Whisper wrapper; resolves `./venv`, `../venv`, `WHISPER_BIN`, or `PATH`. |
-| `templates/initial_prompt.md` | First prompt for a new MP4: transcript check, ASR fallback, ranked moments, approval gate. |
+| `yt-dlp` | Optional: pull YouTube published/auto captions as a wording reference (README §4.1.1); not a timing source. |
+| `templates/initial_prompt.md` | First prompt for a new long video: transcript, whole-source analysis, full candidate list, top-impact selection, approval gate. |
+| `templates/analysis.md` | Scaffold for whole-source analysis: thesis, movements, core teaching, emotional arc, audience role, illustrations, sensitive lines, implications for shorts. |

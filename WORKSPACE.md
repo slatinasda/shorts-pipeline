@@ -65,8 +65,12 @@ python3 scripts/new_short.py \
 Then:
 
 1. Edit `workspace/renders/demo/demo.edl.json`.
-2. Verify cut points:
+2. Protect internal joins, start tight, add the end tail, then verify:
    ```bash
+   python3 scripts/pad_cut_bounds.py \
+     --edl workspace/renders/demo/demo.edl.json \
+     --srt workspace/srt/episode.srt \
+     --write
    python3 scripts/verify_cuts.py \
      --video workspace/source/source.mp4 \
      --times start,15.0,end
@@ -177,7 +181,8 @@ idea → timed → cut → captioned → QA → ready → published
 ```
 
 - **idea** — a moment worth trying.
-- **timed** — source in/out and duration are fixed.
+- **timed** — source in/out and duration are fixed, padded into the
+  neighbouring pause without crossing into the adjacent subtitle line.
 - **cut** — vertical master exists and passes boundary checks.
 - **captioned** — ASS exists and is burned.
 - **QA** — visual, audio and cut-boundary checks pass.

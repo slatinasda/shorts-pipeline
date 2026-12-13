@@ -277,7 +277,7 @@ def split_dense_parts(
 ) -> list[dict]:
     result: list[dict] = []
     for part in parts:
-        keyframes = list(part["crop_keyframes"])
+        keyframes = list(part["crop_keyframes"] or [])
         if not keyframes or len(keyframes) <= limit:
             result.append(part)
             continue
@@ -467,7 +467,9 @@ def build_audio_filters(
         if abs(chunk["gain_db"]) > 0.001:
             chain.append(f"volume={chunk['gain_db']}dB")
         if chunk["limiter"] > 0:
-            chain.append(f"alimiter=limit={chunk['limiter']}")
+            # level=false keeps the requested ceiling; the default auto-level
+            # would raise the output back to 0 dBFS.
+            chain.append(f"alimiter=limit={chunk['limiter']}:level=false")
         chain.append(f"aresample={sample_rate}")
         if fade_in > 0:
             chain.append(f"afade=t=in:st=0:d={fade_in:.6f}")

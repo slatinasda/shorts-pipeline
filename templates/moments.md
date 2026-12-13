@@ -15,6 +15,6 @@ a short folder after the content is approved.
 ## Status
 
 - `idea` — worth trying.
-- `timed` — in/out fixed.
+- `timed` — in/out fixed with protected joins and a clean end tail.
 - `promoted` — moved to `index.md` and a short folder.
 - `rejected` — not worth editing.

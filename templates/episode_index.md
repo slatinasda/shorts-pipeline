@@ -25,7 +25,7 @@ idea → timed → cut → captioned → QA → ready → published
 ```
 
 - **idea** — moment worth trying.
-- **timed** — source in/out fixed.
+- **timed** — source in/out fixed with protected joins and a clean end tail.
 - **cut** — vertical master exists and passes boundary checks.
 - **captioned** — ASS exists and is burned.
 - **QA** — visual, audio and cut-boundary checks pass.

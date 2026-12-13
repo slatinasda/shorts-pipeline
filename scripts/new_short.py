@@ -69,9 +69,13 @@ def main() -> None:
     print("  README.md")
     print("\nNext:")
     print(f"  1. Edit {edl_path}")
-    print("  2. Verify the cut points with scripts/verify_cuts.py")
-    print("  3. Build the master with scripts/build_vertical_master.py")
-    print("  4. Build captions with scripts/build_caption_srt.py")
+    print(
+        "  2. Protect joins and set the edges with "
+        "scripts/pad_cut_bounds.py"
+    )
+    print("  3. Verify the cut points with scripts/verify_cuts.py")
+    print("  4. Build the master with scripts/build_vertical_master.py")
+    print("  5. Build captions with scripts/build_caption_srt.py")
 
 
 if __name__ == "__main__":

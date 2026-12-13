@@ -61,10 +61,10 @@ Best for hard cuts between assembled chunks. Each chunk fades out/in over
 20–30 ms, so there is no click and the total duration is unchanged.
 
 ```text
-[0:a]asetpts=PTS-STARTPTS,volume=4.5dB,alimiter=limit=0.95,
+[0:a]asetpts=PTS-STARTPTS,volume=4.5dB,alimiter=limit=0.95:level=false,
      aresample=48000,afade=t=in:st=0:d=0.025,
      afade=t=out:st=9.975:d=0.025[a0];
-[1:a]asetpts=PTS-STARTPTS,volume=3.0dB,alimiter=limit=0.95,
+[1:a]asetpts=PTS-STARTPTS,volume=3.0dB,alimiter=limit=0.95:level=false,
      aresample=48000,afade=t=in:st=0:d=0.025,
      afade=t=out:st=14.975:d=0.025[a1];
 [a0][a1]concat=n=2:v=0:a=1[a]
@@ -113,6 +113,9 @@ In the EDL:
 - Different acoustic space, time jump, or emotional reset → 100–200 ms
   crossfade.
 - Do not crossfade two different words into each other. Cut on a pause.
+- Protect internal joins with `scripts/pad_cut_bounds.py` first: start tight on
+  the first word, keep a small end tail, and stop before the next cue so the
+  transition never blends in the neighbouring word.
 
 ---
 

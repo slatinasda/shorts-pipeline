@@ -48,7 +48,10 @@ Select for:
 - a clean start on a sentence or thought and a clean end on a sentence,
   punchline, or question;
 - lines that still make sense without the rest of the episode;
-- cuts on pauses or sentence boundaries so assembled parts sound continuous.
+- cuts on pauses or sentence boundaries so assembled parts sound continuous;
+- when the times are fixed, run `scripts/pad_cut_bounds.py`: start tight on
+  the first word, keep a small end tail, and protect internal joins without
+  crossing into the previous/next subtitle line.
 
 Avoid:
 
@@ -100,12 +103,15 @@ Once I explicitly approve the final content, proceed through the full shorts
 generation pipeline without asking again unless you hit a blocker:
 
 1. Write the EDL with exact source in/out points.
-2. Verify cut boundaries with `scripts/verify_cuts.py`.
-3. Build the vertical master with `scripts/build_vertical_master.py`.
-4. Build captions: `build_caption_srt.py` → `make_2word_srt.py` →
+2. Protect internal joins and set the edges with `scripts/pad_cut_bounds.py`:
+   start tight on the first word and keep a small end tail, never into the
+   previous/next word.
+3. Verify cut boundaries with `scripts/verify_cuts.py`.
+4. Build the vertical master with `scripts/build_vertical_master.py`.
+5. Build captions: `build_caption_srt.py` → `make_2word_srt.py` →
    `make_shorts_ass.py`.
-5. Burn the captions with ffmpeg.
-6. Run `scripts/qa_short.py` and inspect the output.
-7. Package the final MP4, master, ASS, SRTs, README, and contact sheet.
+6. Burn the captions with ffmpeg.
+7. Run `scripts/qa_short.py` and inspect the output.
+8. Package the final MP4, master, ASS, SRTs, README, and contact sheet.
 
 If I approved multiple moments, repeat the pipeline for each short.

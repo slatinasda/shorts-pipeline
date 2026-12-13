@@ -47,6 +47,8 @@ shorts-pipeline/
 │   └── Roboto-Black.ttf
 ├── scripts/
 │   ├── new_short.py
+│   ├── pad_cut_bounds.py
+│   ├── trim_internal_pauses.py
 │   ├── build_vertical_master.py
 │   ├── build_caption_srt.py
 │   ├── make_words_from_srt.py
@@ -245,7 +247,9 @@ ffprobe -v error -show_format -show_streams source.mp4 -of json
 # 3. Write the EDL
 cp examples/edl.example.json renders/my-short/my-short.edl.json
 
-# 4. Verify the cut boundaries
+# 4. Protect joins, start tight, add a 0.35s end tail, then verify
+python3 scripts/pad_cut_bounds.py \
+  --edl renders/my-short/my-short.edl.json --srt episode.srt --write
 python3 scripts/verify_cuts.py \
   --video source.mp4 --times start,15.8,37.0,end
 
@@ -693,12 +697,65 @@ python3 scripts/new_short.py \
   --srt episode.srt
 ```
 
+### 6.5 Protect internal joins, start tight and leave an end tail
+
+SRT cue times are approximate: the spoken word can start slightly before or end
+slightly after the cue. Start directly on the first word and keep a small tail
+after the last word (about 0.35 s), capped before the next word. Protect the
+internal assembly joins:
+
+```bash
+python3 scripts/pad_cut_bounds.py \
+  --edl renders/my-short/my-short.edl.json \
+  --srt episode.srt \
+  --max-pad 1.0 --start-pad 0 --end-pad 0.35 --guard 0.10 --write
+```
+
+The helper:
+
+- reads the cue immediately before and after each internal run;
+- moves internal joins by up to `--max-pad` seconds (default 1 s);
+- stops `--guard` seconds (default 0.10 s) before the neighbouring cue, so the
+  previous/next word is never pulled into the clip;
+- starts tight on the first word (`--start-pad 0` by default);
+- keeps about 0.35 s of tail after the last word (`--end-pad 0.35`), capped
+  before the next cue;
+- moves matching `video_parts[].in/out` so video and audio keep the same
+  duration;
+- prints every proposed change. Without `--write` it is a dry run.
+
+Do not force padding when the neighbouring cue is closer than the guard. A
+short pause is better than an extra word. Word-level cues give the tightest
+boundary; with sentence-level or translated cues, use a larger `--guard` (for
+example 0.15-0.20 s) or verify manually. Re-run the helper after any EDL timing
+change, then rebuild captions because the chunk offsets changed.
+
+### 6.6 Remove long internal pauses, but keep a small breath
+
+Do not leave dead air inside a selected piece, and do not cut so hard that the
+next word starts immediately. When two consecutive word cues are separated by a
+gap of roughly **1.0 s or more**, cut the middle of the gap and leave about
+**0.25 s of room tone on each side** (≈0.5 s total):
+
+```bash
+python3 scripts/trim_internal_pauses.py \
+  --edl renders/my-short/my-short.edl.json \
+  --srt episode.srt \
+  --min-pause 1.0 --keep 0.25 --write
+```
+
+This only handles pauses *inside* one continuous piece. Gaps between separately
+assembled source ranges are EDL joins, not internal pauses. Listen to the result:
+if the gap contains breath or room tone you want to keep, raise `--min-pause`.
+Rebuild captions after changing the EDL.
+
 ---
 
 ## 7. Step 4 — Verify cut boundaries
 
 **The SRT is not proof that a cut is clean.** A translated SRT can start or end
-on a different word than the speaker. Verify with Whisper before rendering.
+on a different word than the speaker. Run `pad_cut_bounds.py` first, then verify
+with Whisper before rendering.
 
 ### 7.1 Automatic verification
 
@@ -737,6 +794,11 @@ Read the word-level SRT around the planned in/out.
   mid-sentence hook.
 - Last word: last word of a sentence, followed by punctuation or a clear pause.
 - No word is clipped at the start or end.
+- The clip may start directly on the first word. Leave about 0.35 s of tail
+  after the last word, but never let the next word leak in. Do not cut into
+  either word.
+- Cut internal dead air, but leave a small breath (about 0.25 s each side);
+  never jump straight into the next word.
 - For assembled parts, check both sides of every join.
 - If a cut is mid-sentence or mid-word, extend/move it to the nearest word
   boundary and update the EDL, caption offsets, and any card timing.
@@ -800,7 +862,7 @@ Each chunk:
 ```text
 asetpts=PTS-STARTPTS
 volume=XdB
-alimiter=limit=0.95
+alimiter=limit=0.95:level=false
 aresample=48000
 afade in/out 20–30 ms
 ```
@@ -1072,8 +1134,10 @@ Full recipes and exact ffmpeg filter graphs:
 | `Error opening memory font 'LICENSE'` | libass loads every file in fontsdir | Harmless; ignore |
 | Captions out of sync | SRT cue drift or segment offset | Fix the cue map or the word SRT offset globally |
 | Video/audio duration mismatch | `xfade`/`acrossfade` shortened one side | Match joins on both sides, or trim with `--duration-source` |
-| First word clipped | SRT in-point starts inside the word | Move the in-point earlier; verify with Whisper |
-| Last word clipped | SRT out-point ends inside the word | Move the out-point later; verify with Whisper |
+| First word clipped | Start is at or after the word start | Start slightly earlier or fix the cue, then verify with Whisper |
+| Last word clipped | End is before the word end | Extend the out-point slightly or fix the cue, then verify with Whisper |
+| Neighbouring word audible at a cut | Padding crossed the previous/next cue | Re-run `pad_cut_bounds.py`; increase `--guard` or reduce `--max-pad`/`--end-pad` |
+| Long dead air inside a Short | Long internal pause between word cues | Run `trim_internal_pauses.py --min-pause 1.0 --keep 0.25 --write`; keep a small breath |
 
 ---
 
@@ -1087,6 +1151,8 @@ Full recipes and exact ffmpeg filter graphs:
 - [ ] Active word highlight works; no layout shift.
 - [ ] Text clear of face and bottom 400 px.
 - [ ] Audio mean −18…−14 dB; peak below −1 dB; no clicks.
+- [ ] Start tight on the first word; end has a small tail (about 0.35 s)
+      without including the next word; internal joins protected.
 - [ ] Every cut verified with Whisper; first/last words complete.
 - [ ] Video and audio both run to the end; no freeze or silent tail.
 - [ ] Final MP4 + master + ASS + SRTs + README + contact sheet saved.

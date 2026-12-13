@@ -31,6 +31,19 @@
 - Join 1:
 - Join 2:
 
+### Cut padding
+
+Run before verification. Starts tight on the first word, keeps a small end tail,
+and protects internal assembly joins without crossing into the next subtitle
+line:
+
+```bash
+python3 scripts/pad_cut_bounds.py \
+  --edl "{{SLUG}}.edl.json" \
+  --srt "{{SRT}}" \
+  --max-pad 1.0 --start-pad 0 --end-pad 0.35 --guard 0.10 --write
+```
+
 ---
 
 ## 2. Subtitle pipeline
@@ -79,7 +92,7 @@ Audio:
 ```text
 asetpts=PTS-STARTPTS
 volume=XdB
-alimiter=limit=0.95
+alimiter=limit=0.95:level=false
 aresample=48000
 fade in/out 20–30 ms
 ```
@@ -90,6 +103,8 @@ fade in/out 20–30 ms
 
 Checked frames at:
 
+- [ ] Start tight on the first word; end has a small tail (about 0.35 s)
+      without pulling in the next word; internal joins protected.
 - [ ] Opening includes a complete first word/sentence.
 - [ ] Ending includes a complete last word/sentence.
 - [ ] Speaker or engaged participant visible in every shot; reaction shots are allowed.

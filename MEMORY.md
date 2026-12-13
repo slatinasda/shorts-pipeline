@@ -43,9 +43,12 @@ renders/<slug>/
 1. **The hook is the first 1–2 seconds.** Start mid-action, not with a logo or
    intro.
 2. **One short = one idea.** Do not compress the whole conversation.
-3. **Cut on sentence or pause boundaries.** Never cut mid-word. Verify the
-   actual spoken audio with Whisper before rendering — the subtitle SRT alone
-   is not proof that the cut is clean.
+3. **Cut on sentence or pause boundaries.** Never cut mid-word. The first word
+   can sit directly on the cut; leave about 0.35 s of tail after the last word,
+   but stop before the next word. Do not cut into the word itself. Protect
+   internal assembly joins with a short guard so the neighbouring word is not
+   pulled in. Verify the actual spoken audio with Whisper before rendering; the
+   subtitle SRT alone is not proof that the cut is clean.
 4. **Check the source for camera cuts.** A single static crop fails when the
    speaker moves or the source cuts to a reverse angle.
 5. **Always show a person — speaker, listener, or another participant.**
@@ -63,6 +66,10 @@ renders/<slug>/
     sentence boundary or shorten the short.
 12. **Transitions are for joins, not for hiding cuts.** Hard cut at camera
     cuts; use fades/crossfades at assembly joins.
+13. **Never use long dashes.** Do not use em dashes, en dashes, or horizontal
+    bars in titles, descriptions, subtitles, metadata, or any published text.
+    Use a comma, colon, parentheses, or a plain hyphen instead. Write ranges
+    with a plain hyphen, for example `80-90`.
 
 ---
 
@@ -86,7 +93,10 @@ cuts that are supposed to feel continuous. Cut on pauses. If a jump feels
 unnatural, add a 0.1–0.2 s audio crossfade or a short visual dissolve.
 
 Build the EDL before touching ffmpeg. Use exact source times, but treat SRT
-cue times as approximate anchors.
+cue times as approximate anchors. Start tight on the first word and leave a
+small tail (about 0.35 s) after the last word. Before verifying, run
+`scripts/pad_cut_bounds.py` to protect internal assembly joins (up to 1 s)
+while keeping the start tight and the end tail capped before the next word.
 
 ---
 
@@ -256,18 +266,74 @@ ffmpeg -y -ss 00:09:58 -t 14 -i "$SRC" \
 Read the word-level SRT around the planned in/out. For a multi-segment EDL,
 check both sides of every join.
 
-### 6.2 Rules
+### 6.2 Protect internal joins, start tight and leave an end tail
+
+Cue times are approximate. `scripts/pad_cut_bounds.py` reads the source SRT and
+protects internal assembly joins by moving them by up to 1 s, stopping
+`--guard` seconds (default 0.10 s) before the neighbouring cue. The very first
+boundary stays tight on the first word (`--start-pad 0`). The final boundary
+keeps a small tail (`--end-pad 0.35` by default), capped before the next cue:
+
+```bash
+python3 scripts/pad_cut_bounds.py \
+  --edl renders/my-short/my-short.edl.json \
+  --srt episode.srt \
+  --max-pad 1.0 --start-pad 0 --end-pad 0.35 --guard 0.10 --write
+```
+
+- Internal joins are padded. The start stays tight on the first word; the end
+  keeps a small tail (default 0.35 s) but never crosses into the next cue.
+  If you deliberately want a longer hold, pass a larger `--end-pad`.
+- If the previous/next cue is closer than the guard, it adds no padding on that
+  side and prints a warning. Do not force it: a short pause is better than
+  including the neighbouring word.
+- Word-level cues give the tightest boundary. With sentence-level or translated
+  cues, use a larger `--guard` (for example 0.15–0.20 s) or verify manually.
+- It moves matching `video_parts[].in/out` too, so video and audio keep the same
+  duration. Check the printed report; if a video boundary did not match, align
+  it manually.
+- Re-run it after any EDL timing change, then verify with Whisper and rebuild
+  captions (the chunk offsets changed).
+
+### 6.3 Remove long internal pauses — but keep a small breath
+
+Do not leave dead air inside a selected piece, and do not cut so hard that the
+next word starts immediately. When two consecutive word cues are separated by a
+gap of roughly **1.0 s or more**, cut the middle of the gap and leave about
+**0.25 s of room tone on each side** (≈0.5 s total):
+
+```bash
+python3 scripts/trim_internal_pauses.py \
+  --edl renders/my-short/my-short.edl.json \
+  --srt episode.srt \
+  --min-pause 1.0 --keep 0.25 --write
+```
+
+- This is for pauses *inside* one continuous piece. Gaps between separately
+  assembled source ranges are EDL joins, not internal pauses.
+- Leave a real small pause; do not butt-join the next word.
+- Never cut at the very start/end of a piece or through a word.
+- The helper uses SRT gaps. Listen to the result; if the gap also contains
+  breath, music, or room tone you want to keep, raise `--min-pause`.
+- Rebuild captions after changing the EDL (the chunk offsets changed).
+
+### 6.4 Rules
 
 - First word: first word of a sentence, or a deliberate mid-sentence hook.
 - Last word: last word of a sentence, followed by punctuation or a clear pause.
 - No word is clipped at the start or end.
+- The clip may start directly on the first word. Leave about 0.35 s of tail
+  after the last word, but never let the next word leak in. Do not cut into
+  either word.
+- Cut internal dead air, but leave a small breath (about 0.25 s each side);
+  never jump straight into the next word.
 - For assembled parts, the last word of part N and the first word of part N+1
   must form a natural boundary.
 - If a cut is mid-sentence, extend/move it to the nearest word boundary and
   update the EDL, caption offsets, and any card timing.
 - The spoken audio is the source of truth, not the subtitle cue boundaries.
 
-### 6.3 Common traps
+### 6.5 Common traps
 
 - The translated cue starts on “about that…” while the English sentence starts
   earlier on “we were talking…”.
@@ -300,7 +366,7 @@ eq=contrast=1.04:saturation=1.03
 ```text
 asetpts=PTS-STARTPTS
 volume=XdB
-alimiter=limit=0.95
+alimiter=limit=0.95:level=false
 aresample=48000
 afade in/out 20–30 ms
 concat (hard joins) or acrossfade (smooth joins)
@@ -312,7 +378,8 @@ concat (hard joins) or acrossfade (smooth joins)
 - Typical gain is +2 to +6 dB.
 - Target mean −18…−14 dB; peak below −1 dB.
 - If chunks have different levels, normalize each chunk before joining.
-- Use `alimiter` before fades; do not clip.
+- Use `alimiter` before fades with `level=false`; the default auto-level would
+  raise the output back to 0 dBFS. If AAC still overshoots, lower `limit`.
 
 ### 7.4 Transitions
 
@@ -388,7 +455,7 @@ python3 scripts/make_shorts_ass.py \
 - Text block centered at `x=540`, bottom anchored at `y=1520`.
 - Bottom 400 px clear for platform UI.
 - **No terminal punctuation** at the end of a cue (`. , ! ? … ; :`).
-- **No long dashes** (`—`, `–`); replace a dash between words with a comma.
+- **No em/en dashes**; replace a dash between words with a comma.
 - Mid-sentence commas are allowed and should be kept.
 - Drop quotation marks that would be left unmatched.
 - Run `scripts/clean_caption_srt.py` on the optimized SRT before generating the
@@ -434,9 +501,12 @@ Full style rules: [`CAPTION_STYLE.md`](CAPTION_STYLE.md).
 
 ### 9.4 Cut boundaries
 
+- Run `scripts/pad_cut_bounds.py`: start tight on the first word and keep a
+  small 0.35 s end tail, capped before the next word.
 - Transcribe the first 3–5 s and last 3–5 s of the final video.
 - For assembled parts, transcribe every join.
 - The first and last words must be complete, not fragments.
+- The end tail must not contain the next word.
 - If the last word is cut, extend the source out-point; do not add a freeze or
   text card.
 
@@ -527,12 +597,15 @@ structure in [`WORKSPACE.md`](WORKSPACE.md) (“Many shorts from one video”):
 | Banner-only shot | Static crop on a reverse angle | Re-crop the other side for that shot |
 | Audio/video drift after concat | Missing `asetpts` / VFR | `setpts`/`asetpts` per part; `fps=30`; `aresample=48000` |
 | Clicks at cuts | Audio cut mid-waveform | 10–30 ms fades or crossfades |
+| Peak stays at 0 dB after limiting | `alimiter` auto-level re-raises the output | Use `alimiter=limit=0.95:level=false`; lower `limit` if AAC still overshoots |
 | Font fallback | `fontsdir` wrong | Point to `fonts/`; check `fontselect` |
 | `Error opening memory font 'LICENSE'` | libass loads every file in fontsdir | Harmless; ignore |
 | Captions out of sync | SRT cue drift or segment offset | Fix the cue map or the word SRT offset globally |
 | Video/audio duration mismatch | `xfade`/`acrossfade` shortened one side | Match joins on both sides, or trim with `--duration-source` |
-| First word clipped | SRT in-point starts inside the word | Move the in-point earlier; verify with Whisper |
-| Last word clipped | SRT out-point ends inside the word | Move the out-point later; verify with Whisper |
+| First word clipped | Start is at or after the word start | Start slightly earlier or fix the cue, then verify with Whisper |
+| Last word clipped | End is before the word end | Extend the out-point slightly or fix the cue, then verify with Whisper |
+| Neighbouring word audible at a cut | Padding crossed the previous/next cue | Re-run `pad_cut_bounds.py`; increase `--guard` or reduce `--max-pad`/`--end-pad` |
+| Long dead air inside a Short | Long internal pause between word cues | Run `trim_internal_pauses.py --min-pause 1.0 --keep 0.25 --write`; keep a small breath |
 | `CUDA out of memory` on `turbo` | Less than ~6 GB free VRAM | Close GPU apps, use CPU, or build whisper.cpp with `large-v3-turbo` (README §2.2) |
 | `whisper not found` | No `./venv`, `../venv`, or binary on `PATH` | `python3 -m venv venv && ./venv/bin/pip install -r requirements.txt`, or set `WHISPER_BIN` |
 
@@ -559,6 +632,8 @@ structure in [`WORKSPACE.md`](WORKSPACE.md) (“Many shorts from one video”):
 | Tool | Purpose |
 |---|---|
 | `scripts/build_vertical_master.py` | EDL → vertical master; static/moving/keyframed crops, hard cuts or xfade, audio chunks, fades/acrossfade. |
+| `scripts/pad_cut_bounds.py` | EDL + source SRT → protect internal assembly joins (up to 1 s, guard from the adjacent cue), start tight on the first word, keep a 0.35 s end tail capped before the next word, and move matching video boundaries. |
+| `scripts/trim_internal_pauses.py` | EDL + word SRT → detect and remove long internal silence gaps while keeping ≈0.25 s of room tone on each side. |
 | `scripts/make_crop_track.py` | Face-position CSV → crop keyframes. qp planner (default) or legacy dead zone + speed limit. |
 | `scripts/track_faces.py` | YuNet face tracking + subject choice + EDL crop rewrite. |
 | `scripts/apply_face_zoom.py` | Smooth 6–10% face zoom/punch-in on a time range; apply to the no-subs master before captions. |

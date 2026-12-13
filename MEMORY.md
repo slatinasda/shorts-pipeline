@@ -154,6 +154,10 @@ strongest existing claim or question. Use `scripts/trim_edl_start.py`; do not
 invent a line. A strong hook is usually the thesis, the conflict, or the
 question, not "Но да видим..." or "Но колко често...".
 
+If the strongest line is deep in the short and trimming would leave it too
+short, use `scripts/assemble_edl_ranges.py` to put that range first and the
+body second. Ranges must not overlap, then remap the old word SRT.
+
 Build the EDL before touching ffmpeg. Use exact source times, but treat SRT
 cue times as approximate anchors. Start tight on the first word and end tight
 on the last word. Before verifying, run `scripts/pad_cut_bounds.py` with tight
@@ -728,6 +732,7 @@ structure in [`WORKSPACE.md`](WORKSPACE.md) (“Many shorts from one video”):
 | `scripts/pad_cut_bounds.py` | EDL + source SRT → tight joins with 0.05 s maximum handles and 0.02 s guard, start tight on the first word, end tight on the last word, and move matching video boundaries. |
 | `scripts/trim_internal_pauses.py` | EDL + word SRT → cap gaps longer than 0.40 s to about 0.20 s, split matching video parts, and rebase moving-crop keyframes. |
 | `scripts/trim_edl_start.py` | Move the first cut later to start on a stronger hook, dropping earlier chunks and rebasing the first crop. |
+| `scripts/assemble_edl_ranges.py` | Build a new EDL from ordered, non-overlapping source ranges for a cold open plus body. |
 | `scripts/build_words_from_edl.py` | Source SRT + multi-chunk EDL → clip-relative word SRT after pause trimming. |
 | `scripts/remap_words_srt.py` | Existing clip-relative word SRT (with manual wording fixes) + old/new EDL → remapped word SRT. |
 | `scripts/analyze_pacing.py` | Rendered Short + word SRT → lead, tail, median/p90/max gap, pause share, rate, and per-gap audio spectrum. Fails the release outside the reference profile. |

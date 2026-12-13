@@ -50,6 +50,7 @@ shorts-pipeline/
 │   ├── pad_cut_bounds.py
 │   ├── trim_internal_pauses.py
 │   ├── trim_edl_start.py
+│   ├── assemble_edl_ranges.py
 │   ├── build_words_from_edl.py
 │   ├── remap_words_srt.py
 │   ├── analyze_pacing.py
@@ -502,6 +503,21 @@ python3 scripts/trim_edl_start.py \
 
 The helper drops earlier chunks, trims the first remaining chunk, and rebases
 moving-crop keyframes. Remap the word SRT afterward with `remap_words_srt.py`.
+
+For a cold open taken from later in the short, assemble the ranges in the new
+order:
+
+```bash
+python3 scripts/assemble_edl_ranges.py \
+  --edl renders/my-short/my-short.tracked.edl.json \
+  --range 00:30:05.500-00:30:19.460 \
+  --range 00:29:47.790-00:30:05.500 \
+  --output renders/my-short/my-short.reordered.edl.json
+```
+
+The ranges must not overlap. Each source second appears once, so the word SRT
+can still be remapped from the old cut. Audio gains, fades, and crop keyframes
+are preserved.
 
 #### 4.2.3 Reference pacing profile
 

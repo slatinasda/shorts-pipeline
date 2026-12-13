@@ -22,7 +22,9 @@ These rules override any softer padding or slow-start habit.
   watch. Start on the strongest word, question, claim, or image. No intro, no
   setup, no "Но да видим..." or "Но колко често...". If the first line is
   setup, move the first cut later onto the strongest existing line with
-  `scripts/trim_edl_start.py`; do not invent a line.
+  `scripts/trim_edl_start.py`; do not invent a line. If the strongest line is
+  deep in the short, cold-open with that range and append the body with
+  `scripts/assemble_edl_ranges.py`.
 - **No dead air.** Do not leave a pause at the start, end, or any join. Keep
   only the speaker's natural micro-pauses, about 0.20-0.30 s. Cut anything
   longer than 0.40 s down to about 0.20 s. Never leave a 0.5-2.4 s gap.

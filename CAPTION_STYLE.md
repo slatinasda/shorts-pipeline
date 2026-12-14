@@ -26,10 +26,11 @@ shorts-pipeline/
 ├── requirements.txt
 ├── transcribe.sh
 ├── fonts/
-│   ├── LICENSE
-│   ├── Roboto-Regular.ttf
-│   ├── Roboto-Bold.ttf
-│   └── Roboto-Black.ttf
+│   ├── LICENSE, OFL-Noto.txt
+│   ├── Roboto-Regular.ttf, Roboto-Bold.ttf, Roboto-Black.ttf
+│   ├── NotoSansArabic-Regular.ttf, NotoSansArabic-Bold.ttf
+│   ├── NotoSansDevanagari-Regular.ttf, NotoSansDevanagari-Bold.ttf
+│   └── NotoSansThai-Regular.ttf, NotoSansThai-Bold.ttf
 └── scripts/
     ├── make_shorts_ass.py
     ├── group_word_srt.py
@@ -44,8 +45,10 @@ otherwise CPU. See [`README.md`](README.md) §2.2 for the CUDA/VRAM check and
 the whisper.cpp fallback.
 
 The Roboto faces used by the default and classic styles are bundled in
-`fonts/`; the renderer only needs to be pointed at that directory
-(`fontsdir=fonts` for ffmpeg, `--sub-fonts-dir=fonts` for mpv).
+`fonts/`, together with the small Noto Sans Arabic, Devanagari, and Thai
+families. The renderer only needs to be pointed at that directory
+(`fontsdir=fonts` for ffmpeg, `--sub-fonts-dir=fonts` for mpv). CJK fonts are
+resolved through fontconfig and are not bundled.
 
 The caption scripts are generic; they take input/output paths on the command
 line. `build_caption_srt.py` is the multi-segment EDL companion to

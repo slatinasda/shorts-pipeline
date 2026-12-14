@@ -41,10 +41,11 @@ shorts-pipeline/
 ├── requirements.txt
 ├── transcribe.sh                 # portable Whisper wrapper
 ├── fonts/
-│   ├── LICENSE
-│   ├── Roboto-Regular.ttf
-│   ├── Roboto-Bold.ttf
-│   └── Roboto-Black.ttf
+│   ├── LICENSE, OFL-Noto.txt
+│   ├── Roboto-Regular.ttf, Roboto-Bold.ttf, Roboto-Black.ttf
+│   ├── NotoSansArabic-Regular.ttf, NotoSansArabic-Bold.ttf
+│   ├── NotoSansDevanagari-Regular.ttf, NotoSansDevanagari-Bold.ttf
+│   └── NotoSansThai-Regular.ttf, NotoSansThai-Bold.ttf
 ├── scripts/
 │   ├── new_short.py
 │   ├── pad_cut_bounds.py
@@ -1164,8 +1165,8 @@ Current language files: `bg`, `en`, `es`, `pt`, `fr`, `de`, `it`, `id`, `vi`,
 `tr`, `ru`, `uk`, `hi`, `ar`, `zh`, `ja`, `ko`, `th`. Derived SRTs get a
 matching `.lang` sidecar so later scripts inherit the detected language.
 Chinese, Japanese, and Thai use character/grapheme tokens; they are not
-full dictionary word segmentation. Non-Latin languages require a suitable
-font, either bundled in `fonts/` or available through `fc-match`.
+full dictionary word segmentation. Arabic, Devanagari, and Thai fonts are
+bundled in `fonts/`; CJK fonts are resolved through `fc-match`.
 
 Extra overrides can be merged with a JSON config or CLI flags:
 

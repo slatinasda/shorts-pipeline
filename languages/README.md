@@ -11,11 +11,12 @@ Current files, in priority order:
 `bg`, `en`, `es`, `pt`, `fr`, `de`, `it`, `id`, `vi`, `tr`, `ru`, `uk`, `hi`,
 `ar`, `zh`, `ja`, `ko`, `th`.
 
-The first twelve use whitespace word boundaries. Hindi and Arabic use
-whitespace boundaries with their own punctuation and fonts. Chinese, Japanese,
-and Thai use character/grapheme tokens because they are not space-delimited;
-this is a timing/layout fallback, not full morphological word segmentation.
-Arabic and other RTL languages use libass bidi/shaping with a suitable font.
+All files except Chinese, Japanese, and Thai use whitespace word boundaries.
+Hindi and Arabic have their own punctuation rules and bundled fonts. Chinese,
+Japanese, and Thai use character/grapheme tokens because they are not
+space-delimited; this is a timing/layout fallback, not full morphological word
+segmentation. Arabic and other RTL languages use libass bidi/shaping with a
+suitable font.
 
 ## Schema
 
@@ -58,7 +59,8 @@ Fields:
 - `word_separator`: string inserted between tokens when rebuilding text.
 - `line_unit`: `word` or `char`; `max_units_per_line` sets the default cap.
 - `font_name`: font family passed to `make_shorts_ass.py` and used for width
-  fitting. It must be bundled in `fonts/` or resolvable by `fc-match`.
+  fitting. Arabic, Devanagari, and Thai families are bundled in `fonts/`;
+  CJK families are resolved by `fc-match`.
 - `punctuation`: characters used by `clean_caption_srt.py` and sentence
   boundary detection.
 - `bad_end`, `bad_start`, `abbrev`, `merge_pairs`: grouping rules.

@@ -282,7 +282,7 @@ Update `index.md` with its source in/out, duration, status and final file.
 
 - `README.md`, `MEMORY.md`, `CAPTION_STYLE.md`, `TRANSITIONS.md`
 - `scripts/`, `examples/`, `languages/`, `templates/`
-- `fonts/` (Roboto + licence)
+- `fonts/` (Roboto + Noto Arabic/Devanagari/Thai + licences)
 - `requirements.txt`, `transcribe.sh`
 - `.gitignore`, `.gitattributes`, `WORKSPACE.md`
 

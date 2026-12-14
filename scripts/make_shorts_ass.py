@@ -4,8 +4,9 @@
 Requires Pillow for font measurement:
     python3 -m pip install -r requirements.txt
 
-The Roboto faces are bundled in ./fonts. Pass --font-path, or set
-SHORTS_FONT_PATH, to override the bundled font.
+Roboto and the small Noto Sans Arabic, Devanagari, and Thai families are
+bundled in ./fonts. Pass --font-path, or set SHORTS_FONT_PATH, to override
+the bundled font. CJK families resolve through fontconfig.
 
 Default use (133 px, Roboto Bold, orange active word):
     python3 make_shorts_ass.py video.2line.srt video.highlight.ass \
@@ -50,6 +51,12 @@ BUNDLED_FONT_FILES = {
     ("roboto black", "regular"): "Roboto-Black.ttf",
     ("roboto black", "bold"): "Roboto-Black.ttf",
     ("roboto black", "black"): "Roboto-Black.ttf",
+    ("noto sans arabic", "regular"): "NotoSansArabic-Regular.ttf",
+    ("noto sans arabic", "bold"): "NotoSansArabic-Bold.ttf",
+    ("noto sans devanagari", "regular"): "NotoSansDevanagari-Regular.ttf",
+    ("noto sans devanagari", "bold"): "NotoSansDevanagari-Bold.ttf",
+    ("noto sans thai", "regular"): "NotoSansThai-Regular.ttf",
+    ("noto sans thai", "bold"): "NotoSansThai-Bold.ttf",
 }
 
 FONT_NAME = "Roboto"

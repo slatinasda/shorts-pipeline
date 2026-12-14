@@ -24,7 +24,11 @@ from __future__ import annotations
 
 import argparse
 import re
+import sys
 from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import language_rules as lang_rules
 
 
 def parse_time(value: str) -> float:
@@ -97,28 +101,42 @@ def main() -> None:
         help="Output prefix, e.g. ../renders/02_short/short2",
     )
     parser.add_argument(
+        "--language",
+        help="Language code for languages/<code>.json; auto-detected if omitted.",
+    )
+    parser.add_argument(
         "--max-words",
         type=int,
         default=4,
-        help="Max words per grouped cue (default: 4)",
+        help="Max tokens per grouped cue (default: 4)",
     )
     args = parser.parse_args()
 
     if args.end <= args.start:
         raise SystemExit("--end must be after --start")
 
+    all_cues = parse_srt(args.srt)
     cues = [
         cue
-        for cue in parse_srt(args.srt)
+        for cue in all_cues
         if cue[0] >= args.start - 0.01 and cue[1] <= args.end + 0.01
     ]
     if not cues:
         raise SystemExit("No SRT cues found inside the requested interval")
 
+    sample = " ".join(cue[2] for cue in cues)
+    language_code, rules, language_source = lang_rules.resolve_language(
+        args.srt, text=sample, language=args.language
+    )
+    if language_code:
+        print(f"Language rules: {language_code} ({language_source})")
+    else:
+        print("Language rules: neutral (no matching language file)")
+
     words = []
     cue_groups = []
     for start, end, text in cues:
-        tokens = text.split()
+        tokens = lang_rules.tokenize(text, rules)
         if not tokens:
             continue
         share = (end - start) / len(tokens)
@@ -166,11 +184,13 @@ def main() -> None:
     for index, group in enumerate(groups, 1):
         start = group[0][0]
         end = group[-1][1]
-        text = " ".join(item[2] for item in group)
+        text = lang_rules.join_tokens([item[2] for item in group], rules)
         grouped_blocks.append(
             f"{index}\n{fmt_time(start)} --> {fmt_time(end)}\n{text}\n"
         )
     grouped_srt.write_text("\n".join(grouped_blocks), encoding="utf-8")
+    lang_rules.write_lang_sidecar(words_srt, language_code)
+    lang_rules.write_lang_sidecar(grouped_srt, language_code)
 
     print(f"Wrote {words_srt} ({len(words)} words)")
     print(f"Wrote {grouped_srt} ({len(groups)} cues, {args.end - args.start:.3f}s)")

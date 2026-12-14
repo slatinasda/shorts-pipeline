@@ -270,12 +270,13 @@ The grouper:
 8. Keeps the first word's `start` and the last word's `end` exactly.
 9. Writes a normal SRT; no line breaks are stored in the SRT.
 
-The grouping and fit logic is language-agnostic. Language-specific function
-words, abbreviations, and split-token repairs live in `languages/<code>.json`.
-The script picks the language from `--language`, a sibling Whisper JSON file,
-a sibling `.lang` file, or a text match against the available language files.
-Extra overrides are available with `--config` or the `--bad-end`, `--bad-start`,
-`--abbrev`, and `--merge-pair` flags.
+The grouping and fit logic is language-agnostic. Language-specific rules live
+in `languages/<code>.json`: function words, abbreviations, split-token
+repairs, punctuation, case behavior, tokenization, line units, direction, and
+font family. The script picks the language from `--language`, a sibling
+Whisper JSON file, a sibling `.lang` file, or a script/text match against the
+available language files. Extra overrides are available with `--config` or the
+`--bad-end`, `--bad-start`, `--abbrev`, and `--merge-pair` flags.
 
 ---
 
@@ -580,6 +581,12 @@ PY
   custom fonts, outline widths, or `\t` animations.
 - The grouper is language-neutral by default and loads rules from
   `languages/<code>.json` using the detected language.
+- Non-Latin languages need a font that covers their script. `make_shorts_ass.py`
+  uses the language's `font_name`; the font must be bundled or resolvable by
+  `fc-match`.
+- Chinese, Japanese, and Thai currently use character/grapheme tokens. Treat
+  them as layout/timing fallback until a language-specific word segmenter is
+  added.
 
 ---
 

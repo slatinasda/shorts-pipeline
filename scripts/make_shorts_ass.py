@@ -24,10 +24,14 @@ import argparse
 import os
 import re
 import subprocess
+import sys
 from pathlib import Path
 from typing import Optional
 
 from PIL import ImageFont
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import language_rules as lang_rules
 
 WIDTH = 1080
 HEIGHT = 1920
@@ -111,6 +115,16 @@ def resolve_font(name: str) -> str:
 
 
 FONT_PATH = resolve_font(f"{FONT_NAME}:bold")
+WORD_SEPARATOR = " "
+UPPERCASE = True
+
+
+def styled(text: str) -> str:
+    return text.upper() if UPPERCASE else text
+
+
+def join_words(words) -> str:
+    return WORD_SEPARATOR.join(words)
 
 
 def parse_srt(path: Path):
@@ -131,7 +145,7 @@ def parse_srt(path: Path):
         g = [int(value) for value in match.groups()]
         start = g[0] * 3600 + g[1] * 60 + g[2] + g[3] / 1000
         end = g[4] * 3600 + g[5] * 60 + g[6] + g[7] / 1000
-        text = " ".join(lines[timing_index + 1 :]).strip()
+        text = WORD_SEPARATOR.join(lines[timing_index + 1 :]).strip()
         text = re.sub(r"<[^>]*>", "", text)
         text = text.replace("\\", "/").replace("{", "(").replace("}", ")")
         text = re.sub(r"\s+", " ", text)
@@ -161,11 +175,11 @@ def ass_color(value: str) -> str:
     return value
 
 
-def parse_word_timings(path: Path):
+def parse_word_timings(path: Path, rules: dict | None = None):
     """Read a one-word-per-cue SRT into [(word, start, end), ...]."""
     words = []
     for start, end, text in parse_srt(path):
-        tokens = text.split()
+        tokens = lang_rules.tokenize(text, rules) if rules else text.split()
         if not tokens:
             continue
         if len(tokens) == 1:
@@ -242,18 +256,18 @@ def wrap_word_groups(words, font, max_width, words_per_line=0):
         if len(groups) > 2:
             return None
         for group in groups:
-            text = " ".join(words[i] for i in group).upper()
+            text = styled(join_words(words[i] for i in group))
             if font.getlength(text) * SCALE_X / 100 > max_width:
                 return None
         return groups
-    text = " ".join(words).upper()
+    text = styled(join_words(words))
     if font.getlength(text) * SCALE_X / 100 <= max_width:
         return [list(range(len(words)))]
 
     best = None
     for split in range(1, len(words)):
-        first = " ".join(words[:split]).upper()
-        second = " ".join(words[split:]).upper()
+        first = styled(join_words(words[:split]))
+        second = styled(join_words(words[split:]))
         first_width = font.getlength(first) * SCALE_X / 100
         second_width = font.getlength(second) * SCALE_X / 100
         if first_width <= max_width and second_width <= max_width:
@@ -282,19 +296,19 @@ def build_highlight_body(words, groups, active_index, active_color, text_color):
     for group in groups:
         parts = []
         for index in group:
-            word = words[index].upper()
+            word = styled(words[index])
             if index == active_index:
                 parts.append(rf"{{\c{active_color}}}{word}{{\c{text_color}}}")
             else:
                 parts.append(word)
-        lines.append(" ".join(parts))
+        lines.append(join_words(parts))
     return r"\N".join(lines)
 
 
 def wrap_text(words, font, max_width, words_per_line=0):
     if words_per_line and words_per_line > 0:
         lines = [
-            " ".join(words[i : i + words_per_line]).upper()
+            styled(join_words(words[i : i + words_per_line]))
             for i in range(0, len(words), words_per_line)
         ]
         if len(lines) > 2:
@@ -303,14 +317,14 @@ def wrap_text(words, font, max_width, words_per_line=0):
             if font.getlength(line) * SCALE_X / 100 > max_width:
                 return None
         return lines
-    text = " ".join(words).upper()
+    text = styled(join_words(words))
     if font.getlength(text) * SCALE_X / 100 <= max_width:
         return [text]
 
     best = None
     for i in range(1, len(words)):
-        first = " ".join(words[:i]).upper()
-        second = " ".join(words[i:]).upper()
+        first = styled(join_words(words[:i]))
+        second = styled(join_words(words[i:]))
         first_width = font.getlength(first) * SCALE_X / 100
         second_width = font.getlength(second) * SCALE_X / 100
         if first_width <= max_width and second_width <= max_width:
@@ -329,18 +343,24 @@ def fit_text(words, base_size, max_width, words_per_line=0):
             return lines, size
         size -= 2
     # Last resort: one word per line at the minimum size.
-    return [word.upper() for word in words], MIN_FONT_SIZE
+    return [styled(word) for word in words], MIN_FONT_SIZE
 
 
 def main():
-    global FONT_PATH
+    global FONT_PATH, WORD_SEPARATOR, UPPERCASE
 
     parser = argparse.ArgumentParser()
     parser.add_argument("srt", type=Path)
     parser.add_argument("ass", type=Path, nargs="?")
     parser.add_argument("--size", type=int, default=BASE_FONT_SIZE)
     parser.add_argument("--max-width", type=int, default=MAX_TEXT_WIDTH)
-    parser.add_argument("--font-name", default=FONT_NAME, help="ASS font family name")
+    parser.add_argument(
+        "--language",
+        help="Language code for languages/<code>.json; auto-detected if omitted.",
+    )
+    parser.add_argument(
+        "--font-name", default=None, help="ASS font family name (default: language font)"
+    )
     parser.add_argument("--font-path", type=Path, help="explicit .ttf/.otf path")
     parser.add_argument(
         "--bold",
@@ -389,12 +409,25 @@ def main():
     )
     args = parser.parse_args()
 
+    sample = lang_rules.read_srt_text(args.srt)
+    language_code, rules, language_source = lang_rules.resolve_language(
+        args.srt, text=sample, language=args.language
+    )
+    if language_code:
+        print(f"Language rules: {language_code} ({language_source})")
+    else:
+        print("Language rules: neutral (no matching language file)")
+
+    WORD_SEPARATOR = str(rules.get("word_separator", " "))
+    UPPERCASE = bool(rules.get("uppercase", True))
+    font_name = args.font_name or str(rules.get("font_name", FONT_NAME))
+
     if args.font_path:
         FONT_PATH = str(args.font_path)
         if not os.path.exists(FONT_PATH):
             parser.error(f"--font-path does not exist: {FONT_PATH}")
     else:
-        pattern = f"{args.font_name}:bold" if args.bold else args.font_name
+        pattern = f"{font_name}:bold" if args.bold else font_name
         FONT_PATH = resolve_font(pattern)
 
     bold_value = -1 if args.bold else 0
@@ -403,7 +436,9 @@ def main():
     cues = parse_srt(args.srt)
     highlight_color = None if args.no_highlight else ass_color(args.highlight_color)
     text_color = ass_color(args.text_color)
-    word_list = parse_word_timings(args.word_srt) if args.word_srt else None
+    word_list = (
+        parse_word_timings(args.word_srt, rules) if args.word_srt else None
+    )
     word_cursor = 0
 
     header = f"""[Script Info]
@@ -418,7 +453,7 @@ Timer: 100.0000
 
 [V4+ Styles]
 Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
-Style: Shorts,{args.font_name},{args.size},&H00FFFFFF,&H00FFFFFF,&H00000000,&H8C000000,{bold_value},0,0,0,{SCALE_X},100,0,0,1,{args.outline:g},{args.shadow:g},2,60,60,400,1
+Style: Shorts,{font_name},{args.size},&H00FFFFFF,&H00FFFFFF,&H00000000,&H8C000000,{bold_value},0,0,0,{SCALE_X},100,0,0,1,{args.outline:g},{args.shadow:g},2,60,60,400,1
 
 [Events]
 Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
@@ -431,9 +466,13 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
         if args.break_marker:
             hard_lines = [line.strip() for line in text.split(args.break_marker)]
             hard_lines = [line for line in hard_lines if line]
-            words = [word for line in hard_lines for word in line.split()]
+            words = [
+                token
+                for line in hard_lines
+                for token in lang_rules.tokenize(line, rules)
+            ]
         else:
-            words = text.split()
+            words = lang_rules.tokenize(text, rules)
         if not words:
             continue
 
@@ -442,14 +481,14 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
                 groups = []
                 idx = 0
                 for line in hard_lines:
-                    n = len(line.split())
+                    n = len(lang_rules.tokenize(line, rules))
                     groups.append(list(range(idx, idx + n)))
                     idx += n
                 size = args.size
                 while size >= MIN_FONT_SIZE:
                     font = ImageFont.truetype(FONT_PATH, size)
                     if all(
-                        font.getlength(" ".join(words[i] for i in group).upper())
+                        font.getlength(styled(join_words([words[i] for i in group])))
                         * SCALE_X
                         / 100
                         <= args.max_width
@@ -510,7 +549,7 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
                 )
         else:
             if hard_lines is not None:
-                lines = [line.upper() for line in hard_lines]
+                lines = [styled(line) for line in hard_lines]
                 size = args.size
             else:
                 lines, size = fit_text(

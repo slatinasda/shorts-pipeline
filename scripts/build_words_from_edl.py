@@ -22,8 +22,12 @@ from __future__ import annotations
 import argparse
 import json
 import re
+import sys
 from pathlib import Path
 from typing import Any
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import language_rules as lang_rules
 
 EPS = 1e-6
 
@@ -200,6 +204,9 @@ def main() -> None:
     ]
     args.out.parent.mkdir(parents=True, exist_ok=True)
     args.out.write_text("\n".join(blocks), encoding="utf-8")
+    sample = " ".join(cue["text"] for cue in cues)
+    language_code, _, _ = lang_rules.resolve_language(args.srt, text=sample)
+    lang_rules.write_lang_sidecar(args.out, language_code)
 
     first = mapped[0]["start"]
     last = mapped[-1]["end"]

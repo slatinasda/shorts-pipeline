@@ -53,6 +53,7 @@ shorts-pipeline/
 │   ├── assemble_edl_ranges.py
 │   ├── build_words_from_edl.py
 │   ├── remap_words_srt.py
+│   ├── language_rules.py
 │   ├── analyze_pacing.py
 │   ├── build_vertical_master.py
 │   ├── build_caption_srt.py
@@ -75,7 +76,8 @@ shorts-pipeline/
 │   └── face_track.example.csv
 ├── languages/
 │   ├── README.md
-│   └── bg.json
+│   ├── bg.json, en.json, es.json, pt.json, fr.json, de.json, it.json, ...
+│   └── ar.json, zh.json, ja.json, ko.json, th.json
 ├── templates/
 │   ├── initial_prompt.md
 │   ├── analysis.md
@@ -1157,6 +1159,13 @@ The language is selected in this order:
 3. A sibling `<stem>.lang` file containing the language code.
 4. The best text match against the available `languages/*.json` files.
 5. Neutral defaults if no language matches.
+
+Current language files: `bg`, `en`, `es`, `pt`, `fr`, `de`, `it`, `id`, `vi`,
+`tr`, `ru`, `uk`, `hi`, `ar`, `zh`, `ja`, `ko`, `th`. Derived SRTs get a
+matching `.lang` sidecar so later scripts inherit the detected language.
+Chinese, Japanese, and Thai use character/grapheme tokens; they are not
+full dictionary word segmentation. Non-Latin languages require a suitable
+font, either bundled in `fonts/` or available through `fc-match`.
 
 Extra overrides can be merged with a JSON config or CLI flags:
 

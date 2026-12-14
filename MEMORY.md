@@ -527,9 +527,12 @@ python3 scripts/make_shorts_ass.py \
   --word-srt clip.srt --break-marker '|'
 ```
 
-`group_word_srt.py` loads `languages/<code>.json` using `--language`, a
-sibling Whisper JSON file, a sibling `.lang` file, or a text match. Add a
-language file under `languages/` instead of hardcoding rules in the script.
+Caption scripts load `languages/<code>.json` using `--language`, a sibling
+Whisper JSON file, a sibling `.lang` file, or a script/text match, and write
+`.lang` sidecars for derived SRTs. Current languages: `bg`, `en`, `es`, `pt`,
+`fr`, `de`, `it`, `id`, `vi`, `tr`, `ru`, `uk`, `hi`, `ar`, `zh`, `ja`, `ko`,
+`th`. Add a language file under `languages/` instead of hardcoding rules in
+scripts. CJK/Thai currently use character tokens, not dictionary segmentation.
 
 **Option B — existing/translated SRT (practical):**
 
@@ -745,11 +748,12 @@ structure in [`WORKSPACE.md`](WORKSPACE.md) (“Many shorts from one video”):
 | `scripts/track_faces.py` | YuNet face tracking + subject choice + EDL crop rewrite. |
 | `scripts/apply_face_zoom.py` | Smooth 6–10% face zoom/punch-in on a time range; apply to the no-subs master before captions. |
 | `scripts/build_caption_srt.py` | Multi-segment EDL + source SRT → word/grouped SRTs; optional cue map. |
-| `scripts/make_words_from_srt.py` | One continuous interval + source SRT → word/grouped SRTs. |
-| `scripts/group_word_srt.py` | Word-level SRT → 2-line grouped SRT; language-neutral, with configurable bad-end, bad-start, abbreviation, and split-token settings. |
-| `scripts/make_2word_srt.py` | Grouped SRT → 2-words-per-line SRT with `|` breaks. |
-| `scripts/clean_caption_srt.py` | Strip terminal punctuation and long dashes from caption SRTs; keep mid-sentence commas. |
-| `scripts/make_shorts_ass.py` | SRT → styled ASS with active-word highlight. |
+| `scripts/language_rules.py` | Language config loader, script/vocabulary detection, tokenization, case, and punctuation helpers. |
+| `scripts/make_words_from_srt.py` | One continuous interval + source SRT → word/grouped SRTs with language-aware tokenization. |
+| `scripts/group_word_srt.py` | Word-level SRT → 2-line grouped SRT; language-neutral with rules loaded from `languages/<code>.json`. |
+| `scripts/make_2word_srt.py` | Grouped SRT → 2-unit-per-line SRT with `|` breaks; language-aware units, separator, case, and font. |
+| `scripts/clean_caption_srt.py` | Language-aware terminal punctuation, quotes, and dash cleanup. |
+| `scripts/make_shorts_ass.py` | SRT → styled ASS with active-word highlight; language-aware font, case, separator, and tokenization. |
 | `scripts/qa_short.py` | Contact sheets, QA frames, stream/audio checks. |
 | `scripts/verify_cuts.py` | Whisper verification around cuts/joins. |
 | `scripts/new_short.py` | Scaffold a new short folder + EDL + README. |

@@ -281,7 +281,7 @@ Update `index.md` with its source in/out, duration, status and final file.
 ## What is tracked
 
 - `README.md`, `MEMORY.md`, `CAPTION_STYLE.md`, `TRANSITIONS.md`
-- `scripts/`, `examples/`, `templates/`
+- `scripts/`, `examples/`, `languages/`, `templates/`
 - `fonts/` (Roboto + licence)
 - `requirements.txt`, `transcribe.sh`
 - `.gitignore`, `.gitattributes`, `WORKSPACE.md`

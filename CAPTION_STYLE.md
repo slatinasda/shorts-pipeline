@@ -67,11 +67,11 @@ ln -s /path/to/whisper/venv venv
 ```
 
 ```bash
-./transcribe.sh video.mp4 -l en -m 1
+./transcribe.sh video.mp4 -l "<lang>" -m 1
 ```
 
 - Replace `video.mp4` with the source clip.
-- Replace `bg` with the language code (`en`, `fr`, `de`, etc.).
+- Replace `<lang>` with the language code you need.
 - `-m 1` produces one word per SRT cue, which is the input for the grouping
   step.
 - Whisper also writes `video.json`, `video.vtt`, `video.tsv`, and `video.txt`.
@@ -86,7 +86,7 @@ want a fresh transcription.
 
 ```bash
 # 1. Word-level transcription
-./transcribe.sh video.mp4 -l en -m 1
+./transcribe.sh video.mp4 -l "<lang>" -m 1
 
 # 2. Group one-word cues into two-line cues
 python3 scripts/group_word_srt.py video.srt video.2line.srt
@@ -270,9 +270,12 @@ The grouper:
 8. Keeps the first word's `start` and the last word's `end` exactly.
 9. Writes a normal SRT; no line breaks are stored in the SRT.
 
-The script ships with Bulgarian function-word defaults for scoring and a
-special case for `Т.е.`. Edit those constants for other languages; the
-grouping and fit logic itself is language-agnostic.
+The grouping and fit logic is language-agnostic. Language-specific function
+words, abbreviations, and split-token repairs live in `languages/<code>.json`.
+The script picks the language from `--language`, a sibling Whisper JSON file,
+a sibling `.lang` file, or a text match against the available language files.
+Extra overrides are available with `--config` or the `--bad-end`, `--bad-start`,
+`--abbrev`, and `--merge-pair` flags.
 
 ---
 
@@ -377,7 +380,7 @@ expected. The ASS file remains small.
 ### 9.1 Transcribe
 
 ```bash
-./transcribe.sh video.mp4 -l en -m 1
+./transcribe.sh video.mp4 -l "<lang>" -m 1
 ```
 
 Use the language code for the speaker. `-m 1` is the project default because
@@ -575,8 +578,8 @@ PY
   back to another font and the measured line widths no longer match.
 - ASS styling is not portable to every editor. CapCut/Premiere may ignore
   custom fonts, outline widths, or `\t` animations.
-- The grouper's function-word lists are Bulgarian defaults. Edit them for
-  other languages.
+- The grouper is language-neutral by default and loads rules from
+  `languages/<code>.json` using the detected language.
 
 ---
 

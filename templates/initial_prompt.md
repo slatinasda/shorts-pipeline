@@ -20,7 +20,7 @@ These rules override any softer padding or slow-start habit.
 
 - **Strong hook first.** The first 1-2 seconds must be the strongest reason to
   watch. Start on the strongest word, question, claim, or image. No intro, no
-  setup, no "Но да видим..." or "Но колко често...". If the first line is
+  setup phrase, no transition, no frequency lead-in. If the first line is
   setup, move the first cut later onto the strongest existing line with
   `scripts/trim_edl_start.py`; do not invent a line. If the strongest line is
   deep in the short, cold-open with that range and append the body with
@@ -68,7 +68,8 @@ yt-dlp --skip-download \
   "<YOUTUBE_URL>"
 ```
 
-Use the two-letter language code, for example `bg,bg-orig`.
+Use the two-letter language code for the source, for example
+`<lang>,<lang>-orig`.
 
 Auto captions are rolling and duplicated; dedupe them into a readable file
 before reading. Use them for wording and rough anchors, **not** as the
@@ -85,7 +86,7 @@ source now:
 
 If the existing transcript is sentence-level only, still run the same command
 before caption generation so the pipeline has word-level cues. Add `-l <code>`
-only if the language is known (for example `-l bg`). Keep the generated
+only if the language is known (for example `-l <lang>`). Keep the generated
 word-level `.srt` as the timing source. If the content has no speech (music,
 ambient, silence), stop and tell me there is nothing to transcribe instead of
 inventing moments.

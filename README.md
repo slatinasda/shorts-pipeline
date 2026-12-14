@@ -73,6 +73,9 @@ shorts-pipeline/
 │   ├── edl.moving-crop.example.json
 │   ├── cue_map.example.json
 │   └── face_track.example.csv
+├── languages/
+│   ├── README.md
+│   └── bg.json
 ├── templates/
 │   ├── initial_prompt.md
 │   ├── analysis.md
@@ -86,7 +89,8 @@ shorts-pipeline/
 ### 1.1 Tracked core vs local workspace
 
 The repository tracks the **core pipeline only**: docs, scripts, examples,
-templates, fonts, `requirements.txt`, `transcribe.sh`, and the git metadata.
+languages, templates, fonts, `requirements.txt`, `transcribe.sh`, and the git
+metadata.
 
 The following are **ignored** and stay local:
 
@@ -201,7 +205,7 @@ install a CUDA build of PyTorch from
 Override with:
 
 ```bash
-WHISPER_DEVICE=cpu WHISPER_MODEL=medium ./transcribe.sh clip.mp4 -l en -m 1
+WHISPER_DEVICE=cpu WHISPER_MODEL=medium ./transcribe.sh clip.mp4 -l "<lang>" -m 1
 ```
 
 #### Fallback: whisper.cpp with the multilingual turbo model
@@ -228,7 +232,7 @@ ffmpeg -i input.mp4 -ar 16000 -ac 1 -c:a pcm_s16le input.wav
 # Word-level SRT (the transcribe.sh -m 1 equivalent)
 ./build/bin/whisper-cli \
   -m models/ggml-large-v3-turbo.bin \
-  -f input.wav -l en -ml 1 -osrt -of input
+  -f input.wav -l "<lang>" -ml 1 -osrt -of input
 ```
 
 `-ml 1` writes word-level cues and `-osrt` writes `input.srt`. Use `-l auto`
@@ -363,7 +367,7 @@ cd workspace/sources/<episode>
 yt-dlp --list-subs "https://www.youtube.com/watch?v=<ID>"
 
 # Download published and auto captions. `<lang>-orig` is usually the
-# original-language auto track; for example `bg,bg-orig`.
+# original-language auto track; use the target language code.
 yt-dlp --skip-download \
   --write-subs --write-auto-subs \
   --sub-langs "<lang>,<lang>-orig" \
@@ -535,9 +539,8 @@ timestamps and an audio spectrum check; do not guess from the transcript.
   with a 2.0 floor for a naturally slower speaker.
 
 The gaps in the references contain breath and room tone, not music. A short
-breath is allowed; a long room-tone pause is not. The full analysis for this
-episode is in
-`workspace/projects/ep7-what-if-we-were-wrong-about-god/reference/analysis.md`.
+breath is allowed; a long room-tone pause is not. Keep the reference study in
+`reference/analysis.md` inside the project folder.
 
 Analyze a rendered Short before release:
 
@@ -1012,7 +1015,7 @@ python3 scripts/verify_cuts.py \
   --video source.mp4 \
   --times start,00:10:04.500,00:10:15.000,end \
   --window 2.5 \
-  --language en
+  --language "<lang>"
 ```
 
 For a final rendered file, use the final MP4 and clip-relative times:
@@ -1031,7 +1034,7 @@ The script prints a transcript for each window and saves
 ```bash
 ffmpeg -y -ss 00:09:58 -t 14 -i source.mp4 \
   -vn -ac 1 -ar 16000 -c:a pcm_s16le /tmp/cut_check.wav
-./transcribe.sh /tmp/cut_check.wav -l en -m 1
+./transcribe.sh /tmp/cut_check.wav -l "<lang>" -m 1
 ```
 
 Read the word-level SRT around the planned in/out.
@@ -1136,15 +1139,48 @@ the master. Never throw it away.
 Use when the spoken language is the caption language:
 
 ```bash
-./transcribe.sh clip.mp4 -l en -m 1
+./transcribe.sh clip.mp4 -l "<lang>" -m 1
 python3 scripts/group_word_srt.py clip.srt clip.2line.srt
 python3 scripts/make_shorts_ass.py clip.2line.srt clip.highlight.ass \
   --word-srt clip.srt
 ```
 
 `group_word_srt.py` respects pauses, punctuation, max 6 words, max 2 lines,
-and a minimum font size. Edit its language-specific function-word lists for
-non-Bulgarian content.
+and a minimum font size. Its grouping logic is language-neutral and loads
+language-specific rules from `languages/<code>.json`.
+
+The language is selected in this order:
+
+1. `--language <code>`.
+2. The `language` field in a sibling `<stem>.json` written by Whisper.
+   For example, `clip.srt` looks for `clip.json`.
+3. A sibling `<stem>.lang` file containing the language code.
+4. The best text match against the available `languages/*.json` files.
+5. Neutral defaults if no language matches.
+
+Extra overrides can be merged with a JSON config or CLI flags:
+
+```bash
+python3 scripts/group_word_srt.py clip.srt clip.2line.srt \
+  --config grouping_words.json
+```
+
+The config has four optional lists:
+
+```json
+{
+  "bad_end": ["WORD_A", "WORD_B"],
+  "bad_start": ["WORD_C"],
+  "abbrev": ["ABBR."],
+  "merge_pairs": [["LEFT", "RIGHT", "FUSED"]]
+}
+```
+
+`bad_end` and `bad_start` penalize function words at cue edges. `abbrev` lists
+punctuation-ending tokens that are not sentence ends. `merge_pairs` repairs a
+token split into two cues. The same values can be passed with `--bad-end`,
+`--bad-start`, `--abbrev`, and `--merge-pair`. See `languages/README.md` for
+the schema and how to add a language.
 
 ### 9.2 Option B — existing/translated SRT (practical)
 
@@ -1422,3 +1458,5 @@ Full recipes and exact ffmpeg filter graphs:
   for a new MP4: timestamped-transcript check, ASR fallback, ranked moments.
 - [`templates/reference_analysis.md`](templates/reference_analysis.md) — pacing
   and breath study for a set of reference Shorts.
+- [`languages/README.md`](languages/README.md) — language-specific grouping
+  rules and how they are auto-selected.

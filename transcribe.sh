@@ -2,9 +2,8 @@
 # Portable local Whisper wrapper.
 #
 # Usage:
-#   ./transcribe.sh media.mp4 -l en -m 1
-#   ./transcribe.sh media.mp4 -l bg -m 1
-#   ./transcribe.sh media.mp4 -l en -t          # translate (forces medium model)
+#   ./transcribe.sh media.mp4 -l <lang> -m 1
+#   ./transcribe.sh media.mp4 -l <lang> -t      # translate (forces medium model)
 #
 # It looks for ./venv, ../venv or ~/.venvs/whisper (a real venv or a symlink
 # to one), then `whisper` on PATH. Override the binary with WHISPER_BIN.

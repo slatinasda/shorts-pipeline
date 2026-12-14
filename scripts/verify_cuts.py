@@ -3,6 +3,7 @@
 
 For each requested point, extract a short audio window and transcribe it with
 ``transcribe.sh`` (or any Whisper command that accepts ``-l`` and ``-m``).
+Whisper auto-detects the language unless ``--language`` is given.
 Run this after the final render, before publishing.
 
 Examples:
@@ -70,7 +71,11 @@ def main() -> None:
         help="Comma-separated times: seconds, 'start', or 'end'.",
     )
     parser.add_argument("--window", type=float, default=2.5)
-    parser.add_argument("--language", default="en")
+    parser.add_argument(
+        "--language",
+        default=None,
+        help="Language code for Whisper; omit to auto-detect.",
+    )
     parser.add_argument("--model", default="turbo")
     parser.add_argument(
         "--whisper",
@@ -135,14 +140,10 @@ def main() -> None:
         if not args.dry_run:
             subprocess.run(extract, check=True)
 
-        whisper_command = [
-            str(whisper_path),
-            str(wav),
-            "-l",
-            args.language,
-            "-m",
-            "1",
-        ]
+        whisper_command = [str(whisper_path), str(wav)]
+        if args.language:
+            whisper_command += ["-l", args.language]
+        whisper_command += ["-m", "1"]
         print("  " + " ".join(whisper_command))
         if args.dry_run:
             continue
@@ -151,15 +152,12 @@ def main() -> None:
             temp_path = Path(temp_dir)
             temp_wav = temp_path / wav.name
             shutil.copy2(wav, temp_wav)
+            whisper_args = [str(whisper_path), str(temp_wav)]
+            if args.language:
+                whisper_args += ["-l", args.language]
+            whisper_args += ["-m", "1"]
             result = subprocess.run(
-                [
-                    str(whisper_path),
-                    str(temp_wav),
-                    "-l",
-                    args.language,
-                    "-m",
-                    "1",
-                ],
+                whisper_args,
                 cwd=temp_dir,
                 capture_output=True,
                 text=True,

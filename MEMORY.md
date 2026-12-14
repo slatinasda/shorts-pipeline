@@ -152,7 +152,8 @@ unnatural, use a 20-30 ms audio fade or a short visual dissolve.
 If the first line is setup or filler, move the first cut later onto the
 strongest existing claim or question. Use `scripts/trim_edl_start.py`; do not
 invent a line. A strong hook is usually the thesis, the conflict, or the
-question, not "Но да видим..." or "Но колко често...".
+question. Do not open on a setup phrase, a transition, or a frequency
+lead-in.
 
 If the strongest line is deep in the short and trimming would leave it too
 short, use `scripts/assemble_edl_ranges.py` to put that range first and the
@@ -326,7 +327,7 @@ on a different word than the speaker.
 ```bash
 ffmpeg -y -ss 00:09:58 -t 14 -i "$SRC" \
   -vn -ac 1 -ar 16000 -c:a pcm_s16le /tmp/cut_check.wav
-./transcribe.sh /tmp/cut_check.wav -l en -m 1
+./transcribe.sh /tmp/cut_check.wav -l "<lang>" -m 1
 ```
 
 Read the word-level SRT around the planned in/out. For a multi-segment EDL,
@@ -517,7 +518,7 @@ python3 scripts/apply_face_zoom.py \
 **Option A — word-level ASR (best):**
 
 ```bash
-./transcribe.sh clip.mp4 -l en -m 1
+./transcribe.sh clip.mp4 -l "<lang>" -m 1
 python3 scripts/group_word_srt.py clip.srt clip.2line.srt
 python3 scripts/make_2word_srt.py \
   clip.srt clip.2line.srt clip.2line.optimized.srt --size 133
@@ -525,6 +526,10 @@ python3 scripts/make_shorts_ass.py \
   clip.2line.optimized.srt clip.highlight.ass \
   --word-srt clip.srt --break-marker '|'
 ```
+
+`group_word_srt.py` loads `languages/<code>.json` using `--language`, a
+sibling Whisper JSON file, a sibling `.lang` file, or a text match. Add a
+language file under `languages/` instead of hardcoding rules in the script.
 
 **Option B — existing/translated SRT (practical):**
 
@@ -741,7 +746,7 @@ structure in [`WORKSPACE.md`](WORKSPACE.md) (“Many shorts from one video”):
 | `scripts/apply_face_zoom.py` | Smooth 6–10% face zoom/punch-in on a time range; apply to the no-subs master before captions. |
 | `scripts/build_caption_srt.py` | Multi-segment EDL + source SRT → word/grouped SRTs; optional cue map. |
 | `scripts/make_words_from_srt.py` | One continuous interval + source SRT → word/grouped SRTs. |
-| `scripts/group_word_srt.py` | Word-level SRT → 2-line grouped SRT. |
+| `scripts/group_word_srt.py` | Word-level SRT → 2-line grouped SRT; language-neutral, with configurable bad-end, bad-start, abbreviation, and split-token settings. |
 | `scripts/make_2word_srt.py` | Grouped SRT → 2-words-per-line SRT with `|` breaks. |
 | `scripts/clean_caption_srt.py` | Strip terminal punctuation and long dashes from caption SRTs; keep mid-sentence commas. |
 | `scripts/make_shorts_ass.py` | SRT → styled ASS with active-word highlight. |

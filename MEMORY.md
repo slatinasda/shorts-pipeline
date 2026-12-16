@@ -15,7 +15,7 @@ The production-level rules behind the pipeline. Use this with
 | Video | H.264, `yuv420p`, CRF 18 |
 | Audio | AAC 48 kHz stereo, mean −18…−14 dB, peak below −1 dB |
 | Duration | 30–90 s; sweet spot 45–65 s |
-| Crop | Speaker, listener, or another participant visible at all times; reaction shots are valid |
+| Crop | Speaker, listener, or another participant visible at all times; reaction shots are valid; speaker framing uniform across shots (`FRAMING.md`) |
 | Captions | 2 words per line where possible, max 2 lines |
 | Style | Roboto Bold 133 px, white, orange active word |
 | Safe area | Bottom 400 px clear of text |
@@ -76,6 +76,21 @@ renders/<slug>/
     is 0.5 s, which is exactly the pause that makes viewers scroll. Use it only
     to locate the word in the source; the final cut stays tight with 20-30 ms
     fades.
+15. **Frame the speaker, not the source frame.** A full-height 9:16 crop is the
+    baseline, not a rule. If an angle is wide, leaves too much ceiling/wall
+    above the head, or makes the speaker a tiny full-body figure, tighten the
+    crop toward the speaker (`crop.width/height/y`, preserving 9:16) and cut
+    the top so the crown sits ~5–12% from the top. Keep framing uniform across
+    all shots and use the same crop preset for every part from one camera
+    angle. Do not over-zoom an already-tight shot, a soft 1080p source, or a
+    two-person/reaction/context shot where the other participant matters.
+    Balance zoom and image quality — the goal is the right balance, not 100%
+    crispness or maximum zoom. Judge at final size in normal playback and on
+    100% frames: mild upscale softness is acceptable when the framing gain is
+    real; if softness/blockiness is distracting, back off ~10–15% zoom or use a
+    real closer angle/reaction shot. A slightly wider clear shot beats a tight
+    blurry one, but don't keep a tiny distant speaker just because it's
+    native-sharp. Full rules: [`FRAMING.md`](FRAMING.md).
 
 ---
 
@@ -200,27 +215,73 @@ ffmpeg -v info -ss 00:10:00 -t 120 -i "$SRC" \
 Use a threshold around `0.08–0.15`. Cross-check with the contact sheet. Scene
 detection is a hint, not truth.
 
-### 4.4 Crop coordinates
+### 4.4 Crop coordinates and speaker framing
 
-For a 16:9 source:
+**Frame the speaker, not the source frame.** [`FRAMING.md`](FRAMING.md) is the
+canonical policy; apply it before and after `track_faces.py`.
+
+For a 16:9 source, the baseline full-height 9:16 crop is:
 
 ```text
-crop_w = round(source_height * 9 / 16)
-crop_h = source_height
-x = clamp(face_center_x - crop_w / 2, 0, source_width - crop_w)
+base_h = source_height
+base_w = round(base_h * 9 / 16)
+x = clamp(face_center_x - base_w / 2, 0, source_width - base_w)
 ```
 
-Examples:
+Examples of baseline (and comfortable tighter range):
 
-| Source | Crop |
-|---|---|
-| 1280×720 | `405×720` |
-| 1920×1080 | `608×1080` |
-| 3840×2160 | `1215×2160` |
+| Source | Baseline | Speaker crop range |
+|---|---|---|
+| 1280×720 | `405×720` | ~`300×533`–`405×720` (1.0–1.35×) |
+| 1920×1080 | `608×1080` | ~`450×800`–`608×1080` (1.0–1.35×) |
+| 3840×2160 | `1215×2160` | ~`810×1440`–`1215×2160` (1.0–1.5×, up to ~`608×1080` at 2× if sharp) |
+
+If the full-height crop leaves too much ceiling/wall above the head
+(crown below ~15% from the top) or makes the speaker tiny, use a tighter 9:16
+crop:
+
+```text
+crop_h = round(source_height / zoom)     # zoom > 1
+crop_w = round(crop_h * 9 / 16)
+crop_y = clamp(round(crown_y - headroom * crop_h),
+               0, source_height - crop_h)  # headroom ~0.07–0.10; min 0.05
+crop_x(t) = clamp(round(face_center_x(t) - crop_w / 2),
+                  0, source_width - crop_w)
+```
+
+- Raising `crop_y` cuts the top (removes ceiling/wall and lifts the crown);
+  once at max, reduce `crop_h` to zoom more and recompute `crop_y`.
+- Target crown ~5–12% from top (aim 7–10%), eyes in upper third, face margin
+  10–15% of crop width, 9:16 always preserved.
+- In EDL parts set `crop.width`, `crop.height`, `crop.y` and keep tracking x
+  with `crop.keyframes`. Recompute x from face centers; if an old face-centred
+  crop of width `old_w` was unclamped, `x_new = x_old + (old_w - new_w)/2`,
+  then clamp to `0 .. source_width - new_w`.
+- Apply one framing preset to **every part from the same camera angle** in the
+  short/episode, and record it in `episode.md`/`source.md` (e.g.
+  `stage-wide: 450×800 y=280`). Keep speaker scale within ~25–30% across cuts.
+- Judge at final 1080×1920 size in normal playback and on 100% frames; 1080p
+  beyond ~1.35–1.5× is often visibly soft. Aim for the right balance between
+  zoom and acceptable clarity: mild upscale softness is fine when the framing
+  gain is real, but if softness/blockiness is distracting, reduce zoom ~10–15%
+  at a time or use a real closer camera angle/reaction shot. A slightly wider
+  clear shot beats a tight blurry one; don't chase 100% crispness or keep a
+  tiny distant speaker just because it is native-sharp.
 
 ### 4.5 Crop decision tree
 
-- **Static crop** when the shot is stable and the speaker stays in one place.
+- **Baseline static crop** when the shot is stable and the speaker already sits
+  well in frame (crown ~5–12% from top, medium/medium-close scale).
+- **Tighter speaker crop + top cut** when the angle is too wide, has excess
+  ceiling/wall above the head, or looks small next to the short's other shots.
+  Set `crop.width/height/y` preserving 9:16, keep x tracking the face, and reuse
+  the same preset for every part from that camera angle.
+- **Keep as-is / do not tighten** if already a close-up or well-framed medium
+  shot, if the tightened crop looks noticeably soft/blurry in normal playback,
+  or if tightening cuts off an engaged listener, reaction, gesture, or context
+  that the shot needs. Balance zoom and quality: back off zoom until it reads
+  acceptably clearly, or prefer a real closer source angle/reaction shot; don't
+  force a blurry crop and don't chase pixel-perfect crispness.
 - **Split the visual EDL at a camera cut** when:
   - the source cuts to a reverse angle;
   - the speaker moves left/right;
@@ -235,6 +296,8 @@ Examples:
   stronger than the speaker’s face. Crop the listener/participant, keep the
   audio continuous, and return to the speaker when they speak again.
 - **Do not use a moving crop** on a static shot — it adds unnecessary motion.
+- **Never animate a crop across a camera cut** and never alternate a tight
+  speaker shot with a tiny distant wide shot from the same camera angle.
 
 ### 4.6 Reaction shots
 
@@ -580,6 +643,13 @@ Full style rules: [`CAPTION_STYLE.md`](CAPTION_STYLE.md).
 - Speaker or engaged participant visible in every shot; reaction shots are allowed.
 - No banner-only, empty-chair, or table-only frames.
 - Face not cut by the crop.
+- Speaker framing is uniform: crown ~5–12% from top, no excess ceiling/wall,
+  medium/medium-close scale across cuts; same camera angle uses the same crop
+  size/`y` ([`FRAMING.md`](FRAMING.md)).
+- Tightened crops balance zoom and quality: acceptably clear at final size in
+  normal playback (mild softness okay, no distracting blur/blockiness/halos);
+  if too soft, zoom was reduced or a closer angle used instead; no crop jump
+  across a camera cut.
 - Max 2 caption lines; 2 words per line where possible.
 - Active word highlight works; no layout shift.
 - Text clear of eyes/face and bottom 400 px.
@@ -722,6 +792,9 @@ structure in [`WORKSPACE.md`](WORKSPACE.md) (“Many shorts from one video”):
 - [ ] 30–90 s; hook in the first 2 s.
 - [ ] Speaker or engaged participant visible in every shot; reaction shots are
       allowed; no banner-only frames.
+- [ ] Speaker framing is uniform and tightened where the source angle is wide:
+      crown ~5–12% from top, no excess ceiling/wall, same camera angle uses the
+      same crop preset ([`FRAMING.md`](FRAMING.md)).
 - [ ] Captions 2 words per line where possible, max 2 lines.
 - [ ] Active word highlight works; no layout shift.
 - [ ] Text clear of face and bottom 400 px.
@@ -736,7 +809,8 @@ structure in [`WORKSPACE.md`](WORKSPACE.md) (“Many shorts from one video”):
 
 | Tool | Purpose |
 |---|---|
-| `scripts/build_vertical_master.py` | EDL → vertical master; static/moving/keyframed crops, hard cuts or xfade, audio chunks, fades/acrossfade. |
+| `scripts/build_vertical_master.py` | EDL → vertical master; static/moving/keyframed crops (with `crop.width/height/y` overrides for tighter speaker framing), hard cuts or xfade, audio chunks, fades/acrossfade. |
+| `FRAMING.md` | Speaker framing policy: when to crop tighter/cut top, zoom limits, uniformity across angles, QA checklist. |
 | `scripts/pad_cut_bounds.py` | EDL + source SRT → tight joins with 0.05 s maximum handles and 0.02 s guard, start tight on the first word, end tight on the last word, and move matching video boundaries. |
 | `scripts/trim_internal_pauses.py` | EDL + word SRT → cap gaps longer than 0.40 s to about 0.20 s, split matching video parts, and rebase moving-crop keyframes. |
 | `scripts/trim_edl_start.py` | Move the first cut later to start on a stronger hook, dropping earlier chunks and rebasing the first crop. |

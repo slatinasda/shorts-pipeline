@@ -19,7 +19,7 @@ No episode-specific timestamps, names, or paths are baked into the scripts.
 | Video | H.264, `yuv420p`, CRF 18 |
 | Audio | AAC 48 kHz stereo, mean −18…−14 dB, peak below −1 dB |
 | Duration | 30–90 s; sweet spot 45–65 s |
-| Crop | Speaker, listener, or another participant visible at all times; reaction shots are valid |
+| Crop | Speaker, listener, or another participant visible at all times; reaction shots are valid; speaker framing uniform across shots (`FRAMING.md`) |
 | Captions | 2 words per line where possible, max 2 lines |
 | Style | Roboto Bold 133 px, white text, orange active word |
 | Safe area | Bottom 400 px clear of text |
@@ -35,6 +35,7 @@ shorts-pipeline/
 ├── MEMORY.md                     # production rules and patterns
 ├── CAPTION_STYLE.md              # caption style, grouping, ASS rules
 ├── TRANSITIONS.md                # smooth transitions, fades, effects
+├── FRAMING.md                    # speaker framing, crop tightening, uniformity
 ├── WORKSPACE.md                  # tracked core vs local workspace
 ├── .gitignore                    # media/render/workspace ignore rules
 ├── .gitattributes                # line endings + binary fonts
@@ -93,7 +94,7 @@ shorts-pipeline/
 
 The repository tracks the **core pipeline only**: docs, scripts, examples,
 languages, templates, fonts, `requirements.txt`, `transcribe.sh`, and the git
-metadata.
+metadata (`FRAMING.md` is the canonical framing/crop policy; see §5.4–5.5).
 
 The following are **ignored** and stay local:
 
@@ -593,33 +594,85 @@ Use a threshold around `0.08–0.15`. Cross-check with the contact sheet.
 
 ### 5.4 Crop math
 
-For a 16:9 source cropped to 9:16:
+**Frame the speaker, not the source frame.** The full-height 9:16 crop is the
+baseline, not a requirement. If the source angle is wide, leaves too much
+ceiling/wall above the head, or makes the speaker a tiny full-body figure,
+tighten the crop toward the speaker and cut the top. Full rules and
+when-to/when-not-to guidance: [`FRAMING.md`](FRAMING.md).
+
+Baseline full-height crop for a 16:9 source:
 
 ```text
-crop_w = round(source_height * 9 / 16)
-crop_h = source_height
-x = clamp(face_center_x - crop_w / 2, 0, source_width - crop_w)
+base_h = source_height
+base_w = round(base_h * 9 / 16)
+x = clamp(face_center_x - base_w / 2, 0, source_width - base_w)
 ```
 
-Examples:
+Tighter speaker crop (same 9:16 ratio; `zoom > 1.0`):
 
-| Source | Crop |
-|---|---|
-| 1280×720 | `405×720` |
-| 1920×1080 | `608×1080` |
-| 3840×2160 | `1215×2160` |
+```text
+crop_h = round(source_height / zoom)
+crop_w = round(crop_h * 9 / 16)
+crop_y = clamp(round(crown_y - headroom * crop_h), 0, source_height - crop_h)
+crop_x(t) = clamp(round(face_center_x(t) - crop_w / 2), 0, source_width - crop_w)
+```
+
+Target: crown **5–12%** from the top (aim ~7–10%), eyes in the upper third,
+face margin 10–15% of crop width, 9:16 preserved. Cutting the top means raising
+`crop_y`; once it hits `source_height - crop_h`, zoom in further by reducing
+`crop_h`. On 1080p stay around a comfortable **1.0–1.35×** zoom (e.g.
+`608×1080` baseline → `450×800, y=280` wide stage fix); up to ~1.5× only if
+frames remain acceptably clear. 4K can usually take 1.25–1.5×, up to ~2× if
+the image stays acceptably clear.
+
+**Balance zoom against image quality: aim for the right balance, not 100%
+crispness or maximum zoom.** Judge at the final 1080×1920 output in normal
+playback and on representative 100% frames (eyes, hair, collar, background
+text). Mild upscale softness from a modest 1.2–1.35× zoom is acceptable when it
+buys real framing improvement; if softness/smearing/blockiness is noticeable,
+back off ~10–15% zoom at a time until acceptably clear, or use a real closer
+camera angle / reaction shot. A slightly wider clear shot beats a tight blurry
+one, but don't keep a tiny distant speaker just because it is native-sharp;
+`unsharp` is not a fix for obvious over-zooming.
+
+Examples of baseline crops:
+
+| Source | Baseline | Comfortable tighter crop |
+|---|---|---|
+| 1280×720 | `405×720` | ~`300×533`–`405×720` (≈1.0–1.35×) |
+| 1920×1080 | `608×1080` | ~`450×800`–`608×1080` (≈1.0–1.35×) |
+| 3840×2160 | `1215×2160` | ~`810×1440`–`1215×2160` (≈1.0–1.5×; up to ~`608×1080` at 2× if sharp) |
+
+In the EDL, set `crop.width`, `crop.height`, `crop.y`, and keep `crop.x` /
+`crop.keyframes` on the speaker. Apply the same crop size and `y` to **every
+part from the same source camera angle** in the short/episode; record the
+preset in `episode.md`/`source.md`. See [`FRAMING.md`](FRAMING.md) §3–6 for the
+full do/don't list and QA checklist.
 
 Test a crop on representative frames:
 
 ```bash
 ffmpeg -y -ss 00:10:29 -i source.mp4 -frames:v 1 \
-  -vf "crop=405:720:700:0,scale=1080:1920:flags=lanczos,unsharp=5:5:0.5:5:5:0" \
+  -vf "crop=450:800:950:280,scale=1080:1920:flags=lanczos,unsharp=5:5:0.5:5:5:0" \
   /tmp/short-frames/test.jpg
 ```
 
 ### 5.5 Crop decision tree
 
-- **Static crop** when the shot is stable.
+- **Baseline static crop** (`crop_h = source_height`, `crop_y = 0`) when the
+  shot is stable and the speaker is already nicely sized with ~5–12% headroom.
+- **Tighter speaker crop + top cut** when the angle is too wide, the crown sits
+  below ~15% from the top, there is a large empty ceiling/wall area, or the
+  speaker reads small next to the short's other shots. Set `crop.width`,
+  `crop.height`, `crop.y` (9:16 preserved) and keep x tracking on the face;
+  reuse the same framing preset for all parts from that camera angle. Do not
+  exceed source sharpness (see [`FRAMING.md`](FRAMING.md) §2–3).
+- **Keep the shot as-is / do not tighten** when it is already a good close-up
+  or medium shot, when tightening would cut an engaged second participant or a
+  needed reaction/context, or when the tightened frame looks noticeably
+  soft/blurry in normal playback. In that case reduce zoom step by step or use
+  a real closer camera angle / reaction shot; keep the right balance, don't
+  force a blurry crop and don't chase pixel-perfect crispness.
 - **Split the visual EDL at a camera cut** when the speaker moves from left to
   right (or vice versa), or the crop would land on a banner, empty chair, or
   listener for more than ~1 second.
@@ -629,6 +682,8 @@ ffmpeg -y -ss 00:10:29 -i source.mp4 -frames:v 1 \
   ```
   `t` is clip-relative after `setpts=PTS-STARTPTS`. Test start, middle, end.
 - **Do not** use a moving crop on a static shot; it adds unnecessary motion.
+- **Do not** animate a crop across a camera cut, and do not alternate a tight
+  speaker angle with a tiny distant full-room shot for the same camera.
 - If the speaker is off-camera, or a listener’s reaction is stronger than the
   speaker’s face, show the listener/participant. Reaction shots are valid.
   Never leave a banner, empty set, or table only.
@@ -1339,6 +1394,13 @@ python3 scripts/verify_cuts.py \
 - [ ] Speaker or engaged participant visible in every shot; reaction shots are allowed.
 - [ ] No banner-only, empty-chair, or table-only frames.
 - [ ] Face not cut by the crop.
+- [ ] Speaker framing is uniform: crown ~5–12% from top, no excess ceiling/wall
+      space, medium/medium-close scale across cuts; same camera angle uses the
+      same crop size and y ([`FRAMING.md`](FRAMING.md)).
+- [ ] Tightened crops have the right zoom/quality balance at final size in
+      normal playback and on 100% frames: acceptably clear, no distracting
+      softness/blockiness/halos (not 100% crispness required); no crop jumps
+      across a camera cut.
 - [ ] No more than 2 caption lines.
 - [ ] 2 words per line where possible; long-word exceptions readable.
 - [ ] Active word highlight works; no layout shift.
@@ -1422,6 +1484,9 @@ Full recipes and exact ffmpeg filter graphs:
 | Captions too wide / shrunk | 2 words do not fit at 133 px | Split into one-word lines; do not shrink below 133 |
 | Line breaks not preserved | ASS generator auto-wrapped | Use `--break-marker '|'` and an optimized SRT |
 | Speaker drifts out of crop | Camera pan or cut | Split at the cut, or use a moving crop |
+| Wide angle looks tiny / too much ceiling above speaker | Full-height 9:16 crop kept on a distant source angle | Tighten to speaker (`crop.width/height/y`, keep 9:16) and cut top; same preset for every part from that angle (`FRAMING.md`) |
+| Tightened crop looks noticeably blurry/soft in normal playback | Zoom/quality balance pushed too far for source sharpness/bitrate | Don't force 100% crispness either: back off zoom ~10–15% until acceptably clear, or use a real closer angle/reaction shot; a slightly wider clear shot beats a tight blurry one |
+| Speaker shrinks or jumps scale between angles | Inconsistent framing presets per camera angle | Match crop scale/headroom across shots; prefer real closer angle or reaction shot over over-zoom |
 | Banner-only shot | Static crop on a reverse angle | Re-crop the other side for that shot |
 | Audio/video drift after concat | Missing `asetpts` / VFR | `setpts`/`asetpts` per part; `fps=30`; `aresample=48000` |
 | Clicks at cuts | Audio cut mid-waveform | 10–30 ms fades or crossfades |

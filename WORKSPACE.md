@@ -280,7 +280,7 @@ Update `index.md` with its source in/out, duration, status and final file.
 
 ## What is tracked
 
-- `README.md`, `MEMORY.md`, `CAPTION_STYLE.md`, `TRANSITIONS.md`
+- `README.md`, `MEMORY.md`, `CAPTION_STYLE.md`, `TRANSITIONS.md`, `FRAMING.md`
 - `scripts/`, `examples/`, `languages/`, `templates/`
 - `fonts/` (Roboto + Noto Arabic/Devanagari/Thai + licences)
 - `requirements.txt`, `transcribe.sh`

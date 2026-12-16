@@ -22,10 +22,19 @@
 
 **Total:** ___ s.
 
-### Crop notes
+### Crop / framing notes
 
 - Part 1:
 - Part 2:
+- Framing rule applied (see `FRAMING.md`): crop size/y, zoom factor, why the
+  source angle was tightened or left as-is.
+- Zoom/quality balance: checked at final size in normal playback and on 100%
+  frames; acceptably clear without distracting softness/blockiness (not 100%
+  crispness required). If too soft, zoom was backed off (~10–15% steps) or a
+  closer angle/reaction shot was used — balance zoom and crop.
+- Same source camera angle uses the same crop size/`y` on all parts; speaker
+  framing stays uniform across cuts (crown ~5–12% from top, no excess
+  ceiling/wall space, face margin 10–15%).
 - Reaction shots are allowed; keep them roughly 1.5–5 s and keep the audio and
   captions continuous across the visual cut.
 
@@ -125,6 +134,14 @@ Checked frames at:
 - [ ] Ending includes a complete last word/sentence.
 - [ ] Speaker or engaged participant visible in every shot; reaction shots are allowed.
 - [ ] No banner-only, empty-chair, or table-only frames.
+- [ ] Speaker framing is uniform across shots: crown ~5–12% from top, no excess
+      ceiling/wall, medium/medium-close scale; tightened wide angles remain
+      acceptably clear (not necessarily pixel-perfect) and use one framing
+      preset per camera angle (`FRAMING.md`).
+- [ ] Zoom/crop balance checked at final size in normal playback and on 100%
+      frames: tightened crops are acceptably clear, not noticeably blurry;
+      mild softness is fine if the framing gain is real; otherwise zoom was
+      reduced or a closer angle/reaction shot was used.
 - [ ] 2 words per line where possible; max 2 lines.
 - [ ] Active word highlight works; no layout shift.
 - [ ] No terminal punctuation or long dashes; mid-sentence commas are kept.

@@ -32,9 +32,13 @@
 
 - Left-side speaker:
 - Right-side speaker:
-- Wide shot:
+- Wide shot / framing preset (`crop_w×crop_h y=…`, zoom):
+- Close-up angle framing preset:
 - Reaction shots:
 - Moving crop notes:
+- Framing uniformity check (see `FRAMING.md`): same preset reused for every
+  part from the same camera angle; crown ~5–12% from top; speaker scale matched
+  across cuts
 
 ---
 
